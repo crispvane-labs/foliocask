@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Foliocask",
+  "version": "0.1.0",
+  "description": "Bundle selected NotebookLM search results into expirable, revocable Matryoshka links for notebooks and AI workflows.",
+  "incognito": "split",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "storage",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://notebooklm.google.com/*",
+    "https://notebook.google.com/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'"
+  }
+}

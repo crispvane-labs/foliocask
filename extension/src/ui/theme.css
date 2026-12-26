@@ -1,0 +1,125 @@
+/*
+ * Foliocask Accessible Monochrome Design System (WCAG 2.2 AA)
+ *
+ * Light Mode:
+ *   - Background: #FFFFFF, All text (primary & secondary): #000000
+ *   - Default button: #000000 bg, #FFFFFF text, 4 rounded corners
+ *   - Selected/active button: #FFFFFF bg, #000000 text, ✓ prefix, #000000 outline
+ *
+ * Dark Mode:
+ *   - Background: #000000, All text (primary & secondary): #FFFFFF
+ *   - Default button: #FFFFFF bg, #000000 text, 4 rounded corners
+ *   - Selected/active button: #000000 bg, #FFFFFF text, ✓ prefix, #FFFFFF outline
+ */
+
+:root,
+:host,
+[data-theme="light"] {
+  --fc-bg: #ffffff;
+  --fc-fg: #000000;
+  --fc-border: #000000;
+  --fc-btn-bg: #000000;
+  --fc-btn-fg: #ffffff;
+  --fc-btn-selected-bg: #ffffff;
+  --fc-btn-selected-fg: #000000;
+  --fc-btn-selected-border: #000000;
+  --fc-radius: 8px;
+  --fc-focus-ring: 2px solid #000000;
+}
+
+[data-theme="dark"] {
+  --fc-bg: #000000;
+  --fc-fg: #ffffff;
+  --fc-border: #ffffff;
+  --fc-btn-bg: #ffffff;
+  --fc-btn-fg: #000000;
+  --fc-btn-selected-bg: #000000;
+  --fc-btn-selected-fg: #ffffff;
+  --fc-btn-selected-border: #ffffff;
+  --fc-focus-ring: 2px solid #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="auto"] {
+    --fc-bg: #000000;
+    --fc-fg: #ffffff;
+    --fc-border: #ffffff;
+    --fc-btn-bg: #ffffff;
+    --fc-btn-fg: #000000;
+    --fc-btn-selected-bg: #000000;
+    --fc-btn-selected-fg: #ffffff;
+    --fc-btn-selected-border: #ffffff;
+    --fc-focus-ring: 2px solid #ffffff;
+  }
+}
+
+.fc-surface {
+  background-color: var(--fc-bg);
+  color: var(--fc-fg);
+  border: 1px solid var(--fc-border);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.fc-text,
+.fc-text-secondary {
+  color: var(--fc-fg);
+}
+
+.fc-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  min-width: 32px;
+  padding: 6px 14px;
+  border-radius: var(--fc-radius);
+  border: 2px solid var(--fc-btn-bg);
+  background-color: var(--fc-btn-bg);
+  color: var(--fc-btn-fg);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.fc-btn:focus-visible {
+  outline: var(--fc-focus-ring);
+  outline-offset: 2px;
+}
+
+.fc-btn[aria-pressed="true"],
+.fc-btn.fc-btn-selected {
+  background-color: var(--fc-btn-selected-bg);
+  color: var(--fc-btn-selected-fg);
+  border: 2px solid var(--fc-btn-selected-border);
+}
+
+.fc-btn[aria-pressed="true"]::before,
+.fc-btn.fc-btn-selected::before {
+  content: "✓ ";
+}
+
+.fc-input {
+  background-color: var(--fc-bg);
+  color: var(--fc-fg);
+  border: 2px solid var(--fc-border);
+  border-radius: var(--fc-radius);
+  padding: 6px 10px;
+  font-size: 14px;
+}
+
+.fc-input::placeholder {
+  color: var(--fc-fg);
+  opacity: 0.72;
+}
+
+.fc-checkbox {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  accent-color: var(--fc-fg);
+  cursor: pointer;
+}

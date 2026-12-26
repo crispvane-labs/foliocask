@@ -1,0 +1,31 @@
+# OS & Editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Dependencies & Build outputs (store builds with publisher attribution stay untracked)
+node_modules/
+dist/
+build/
+coverage/
+*.zip
+*.crx
+*.pem
+
+# Environment, Secrets & Signing keys
+.env
+.env.*
+*.jks
+*.keystore
+*.p8
+*.p12
+.wrangler/
+.dev.vars
+
+# Python / Virtualenvs
+.venv/
+__pycache__/
+*.pyc
