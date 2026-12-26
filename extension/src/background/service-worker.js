@@ -4,13 +4,34 @@
  * Zero-PII Runtime Architecture:
  *   - Stores only volatile, tab-scoped notebook selection state in chrome.storage.session.
  *   - Immediately wipes tab state on tab closure.
- *   - Handles Side Panel opening and relay between content script and Side Panel fallback.
+ *   - Manages the locally generated cryptographic Owner Token and gateway API calls.
  */
+
+import { generateOwnerToken } from '../core/crypto.js';
+import { DEFAULT_GATEWAY_ORIGIN } from '../core/matryoshka.js';
 
 const TAB_STATE_PREFIX = 'fc_tab_';
 
 function tabKey(tabId) {
   return `${TAB_STATE_PREFIX}${tabId}`;
+}
+
+async function getOrCreateOwnerToken() {
+  const stored = await chrome.storage.local.get(['fcOwnerToken']);
+  if (typeof stored.fcOwnerToken === 'string' && stored.fcOwnerToken.length >= 32) {
+    return stored.fcOwnerToken;
+  }
+  const fresh = generateOwnerToken();
+  await chrome.storage.local.set({ fcOwnerToken: fresh });
+  return fresh;
+}
+
+async function getGatewayOrigin() {
+  const stored = await chrome.storage.local.get(['fcGatewayOrigin']);
+  if (typeof stored.fcGatewayOrigin === 'string' && stored.fcGatewayOrigin.startsWith('http')) {
+    return stored.fcGatewayOrigin.replace(/\/+$/, '');
+  }
+  return DEFAULT_GATEWAY_ORIGIN;
 }
 
 chrome.action?.onClicked?.addListener(async (tab) => {
@@ -73,6 +94,41 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ tabId: activeTab.id, state: data[key] || null });
       })
       .catch(() => sendResponse({ tabId: null, state: null }));
+    return true;
+  }
+
+  if (message.type === 'GET_OR_CREATE_OWNER_TOKEN') {
+    getOrCreateOwnerToken()
+      .then((token) => sendResponse({ ok: true, token }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message.type === 'CREATE_BUNDLE_LINK') {
+    (async () => {
+      try {
+        const [ownerToken, origin] = await Promise.all([
+          getOrCreateOwnerToken(),
+          getGatewayOrigin()
+        ]);
+        const res = await fetch(`${origin}/api/v1/bundles`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${ownerToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(message.payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          sendResponse({ ok: false, error: data.error || `Gateway HTTP ${res.status}` });
+          return;
+        }
+        sendResponse({ ok: true, data });
+      } catch (err) {
+        sendResponse({ ok: false, error: err.message || 'Network request failed.' });
+      }
+    })();
     return true;
   }
 });

@@ -11,7 +11,8 @@
   ],
   "host_permissions": [
     "https://notebooklm.google.com/*",
-    "https://notebook.google.com/*"
+    "https://notebook.google.com/*",
+    "https://foliocask.crispvanelabs.com/*"
   ],
   "background": {
     "service_worker": "src/background/service-worker.js",
@@ -41,8 +42,10 @@
         "src/core/boolean-search.js",
         "src/core/matryoshka.js",
         "src/core/pii-scanner.js",
+        "src/core/crypto.js",
         "src/content/dom-adapter.js",
         "src/content/extractor.js",
+        "src/ui/share-modal.js",
         "src/ui/theme.css"
       ],
       "matches": [

@@ -14,10 +14,13 @@
   if (window.__FOLIOCASK_INITIALIZED__) return;
   window.__FOLIOCASK_INITIALIZED__ = true;
 
-  const [{ filterNotebooks }, adapter] = await Promise.all([
-    import(chrome.runtime.getURL('src/core/boolean-search.js')),
-    import(chrome.runtime.getURL('src/content/dom-adapter.js'))
-  ]);
+  const [{ filterNotebooks }, adapter, { extractSelectedNotebooks }, { openShareModal }] =
+    await Promise.all([
+      import(chrome.runtime.getURL('src/core/boolean-search.js')),
+      import(chrome.runtime.getURL('src/content/dom-adapter.js')),
+      import(chrome.runtime.getURL('src/content/extractor.js')),
+      import(chrome.runtime.getURL('src/ui/share-modal.js'))
+    ]);
 
   const {
     readQueryFromUrl,
@@ -324,19 +327,21 @@
     chrome.runtime.sendMessage({ type: 'OPEN_SIDE_PANEL' });
   });
 
-  shareBtn.addEventListener('click', () => {
-    const selectedNotebooks = state.rows
-      .filter((r) => state.selectedIds.has(r.notebook.id))
-      .map((r) => r.notebook.title);
+  shareBtn.addEventListener('click', async () => {
+    const selected = extractSelectedNotebooks(state.rows, state.selectedIds);
 
-    if (selectedNotebooks.length === 0) {
+    if (selected.length === 0) {
       previewBannerEl.hidden = false;
       previewBannerEl.textContent = 'Select at least one notebook checkbox on the left (or click Select All) before clicking Share.';
       return;
     }
 
-    previewBannerEl.hidden = false;
-    previewBannerEl.textContent = `Ready to bundle ${selectedNotebooks.length} notebook(s): ${selectedNotebooks.join(' | ')} (Matryoshka Share Modal wires in Features 3–5).`;
+    previewBannerEl.hidden = true;
+    await openShareModal({
+      shadowRoot: shadow,
+      theme: state.theme,
+      notebooks: selected
+    });
   });
 
   // Listen for selection/query updates coming from the Side Panel fallback
