@@ -1,0 +1,34 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-27T00:00:00Z",
+    "component": {
+      "type": "application",
+      "name": "foliocask",
+      "version": "0.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "application",
+      "name": "foliocask-extension",
+      "version": "0.1.0",
+      "description": "Chrome Manifest V3 extension (zero third-party runtime dependencies)"
+    },
+    {
+      "type": "application",
+      "name": "foliocask-gateway",
+      "version": "0.1.0",
+      "description": "Cloudflare Workers + D1 + R2 edge gateway (zero third-party runtime dependencies)"
+    }
+  ]
+}

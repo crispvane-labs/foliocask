@@ -3,6 +3,11 @@
   "name": "Foliocask",
   "version": "0.1.0",
   "description": "Bundle selected NotebookLM search results into expirable, revocable Matryoshka links for notebooks and AI workflows.",
+  "icons": {
+    "16": "src/assets/icon-16.png",
+    "48": "src/assets/icon-48.png",
+    "128": "src/assets/icon-128.png"
+  },
   "incognito": "split",
   "minimum_chrome_version": "116",
   "permissions": [
