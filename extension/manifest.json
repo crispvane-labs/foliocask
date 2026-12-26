@@ -24,6 +24,10 @@
   "side_panel": {
     "default_path": "src/ui/sidepanel.html"
   },
+  "options_ui": {
+    "page": "src/ui/options.html",
+    "open_in_tab": true
+  },
   "content_scripts": [
     {
       "matches": [

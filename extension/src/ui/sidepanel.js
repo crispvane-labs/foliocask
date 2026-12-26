@@ -8,6 +8,11 @@ const listEl = document.getElementById('sp-list');
 const emptyEl = document.getElementById('sp-empty');
 const statusEl = document.getElementById('sp-status');
 const shareBtn = document.getElementById('sp-share-btn');
+const optionsBtn = document.getElementById('sp-options-btn');
+
+optionsBtn?.addEventListener('click', () => {
+  chrome.runtime.openOptionsPage();
+});
 
 const state = {
   tabId: null,

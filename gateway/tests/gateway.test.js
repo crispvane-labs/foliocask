@@ -271,3 +271,19 @@ test('Expired link returns 410 Gone and Cron cleanup purges R2 & D1', async () =
   assert.equal(env.DB._rows.size, 0);
   assert.equal(env.BUNDLES._store.size, 0);
 });
+
+test('Links Management Webpage (/manage & /manage.js) serves strict CSP monochrome UI', async () => {
+  const env = createMockEnv();
+  const htmlRes = await worker.fetch(new Request('https://foliocask.crispvanelabs.com/manage'), env);
+  assert.equal(htmlRes.status, 200);
+  assert.match(htmlRes.headers.get('Content-Type'), /text\/html/);
+  assert.match(htmlRes.headers.get('Content-Security-Policy'), /script-src 'self'/);
+  const html = await htmlRes.text();
+  assert.match(html, /Foliocask — Links Management/);
+  assert.match(html, /\/manage\.js/);
+
+  const jsRes = await worker.fetch(new Request('https://foliocask.crispvanelabs.com/manage.js'), env);
+  assert.equal(jsRes.status, 200);
+  assert.match(jsRes.headers.get('Content-Type'), /application\/javascript/);
+  assert.match(await jsRes.text(), /DELETE/);
+});

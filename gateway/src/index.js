@@ -17,6 +17,7 @@ import {
   generatePrivateToken,
   escapeHtml
 } from './crypto-utils.js';
+import { MANAGE_HTML, MANAGE_JS } from './manage-ui.js';
 
 export const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
 
@@ -448,6 +449,26 @@ export default {
 
     if (pathname === '/health' && request.method === 'GET') {
       return jsonResponse({ status: 'ok', service: 'foliocask-gateway' }, 200, request);
+    }
+
+    if (pathname === '/manage' && request.method === 'GET') {
+      return new Response(MANAGE_HTML, {
+        status: 200,
+        headers: securityHeaders({
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy':
+            "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        })
+      });
+    }
+
+    if (pathname === '/manage.js' && request.method === 'GET') {
+      return new Response(MANAGE_JS, {
+        status: 200,
+        headers: securityHeaders({
+          'Content-Type': 'application/javascript; charset=utf-8'
+        })
+      });
     }
 
     // Authenticated Owner API

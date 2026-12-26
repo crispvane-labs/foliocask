@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en" data-theme="auto">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Foliocask — Settings &amp; Help</title>
+    <link rel="stylesheet" href="./theme.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 20px;
+        background-color: var(--fc-bg);
+        color: var(--fc-fg);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      main {
+        max-width: 780px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .fc-menubar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        border-bottom: 2px solid var(--fc-border);
+        padding-bottom: 12px;
+      }
+      .fc-nav-row {
+        display: flex;
+        gap: 8px;
+      }
+      .fc-card {
+        padding: 16px;
+        border: 2px solid var(--fc-border);
+        border-radius: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .fc-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      .fc-help-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .fc-help-detail {
+        padding: 14px;
+        border: 2px solid var(--fc-border);
+        border-radius: 8px;
+        line-height: 1.55;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header class="fc-menubar">
+        <h1 style="margin:0;font-size:19px;font-weight:800;">Foliocask</h1>
+        <!-- Alphabetized header menu bar row: Help, Settings -->
+        <nav class="fc-nav-row" aria-label="Primary Sections">
+          <button type="button" id="nav-help" class="fc-btn" aria-pressed="false">Help</button>
+          <button type="button" id="nav-settings" class="fc-btn" aria-pressed="true">Settings</button>
+        </nav>
+      </header>
+
+      <!-- Settings Section -->
+      <section id="panel-settings" class="fc-card" aria-label="Settings">
+        <h2 style="margin:0;font-size:16px;font-weight:800;">Settings</h2>
+
+        <div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:6px;">Switch Light/Dark modes</div>
+          <div class="fc-row" role="group" aria-label="Switch Light/Dark modes">
+            <button type="button" class="fc-btn theme-opt" data-theme-val="light" aria-pressed="false">Light mode</button>
+            <button type="button" class="fc-btn theme-opt" data-theme-val="dark" aria-pressed="false">Dark mode</button>
+            <button type="button" class="fc-btn theme-opt" data-theme-val="auto" aria-pressed="true">Auto mode</button>
+          </div>
+        </div>
+
+        <div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:6px;">Shortcut Mapping</div>
+          <div class="fc-row">
+            <button type="button" id="btn-shortcut-map" class="fc-btn" aria-pressed="false">Shortcut Mapping</button>
+            <span style="font-size:12px;">All keyboard shortcuts are unassigned by default. Click to manually assign shortcuts in Chrome.</span>
+          </div>
+        </div>
+
+        <div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:6px;">Zero-Account Owner Recovery Key (for Links Management)</div>
+          <div class="fc-row">
+            <input id="owner-key-input" type="password" class="fc-input" style="flex:1 1 280px;" aria-label="Owner Recovery Key" />
+            <button type="button" id="btn-reveal-key" class="fc-btn" aria-pressed="false">Reveal</button>
+            <button type="button" id="btn-copy-key" class="fc-btn" aria-pressed="false">Copy Key</button>
+            <button type="button" id="btn-save-key" class="fc-btn" aria-pressed="false">Save Imported Key</button>
+          </div>
+        </div>
+
+        <div>
+          <label for="gateway-origin-input" style="display:block;font-weight:700;font-size:13px;margin-bottom:6px;">Gateway URL</label>
+          <div class="fc-row">
+            <input id="gateway-origin-input" type="url" class="fc-input" style="flex:1 1 280px;" placeholder="https://foliocask.crispvanelabs.com" />
+            <button type="button" id="btn-save-gateway" class="fc-btn" aria-pressed="false">Save Gateway</button>
+            <button type="button" id="btn-open-manage" class="fc-btn" aria-pressed="false">Open Links Management</button>
+          </div>
+        </div>
+
+        <div id="settings-status" style="font-size:13px;font-weight:600;" aria-live="polite"></div>
+      </section>
+
+      <!-- Standardized Help Section -->
+      <section id="panel-help" class="fc-card" aria-label="Help" hidden>
+        <h2 style="margin:0;font-size:16px;font-weight:800;">Help</h2>
+        <input
+          id="help-search-input"
+          type="search"
+          class="fc-input"
+          placeholder="Search Help..."
+          aria-label="Search Help"
+        />
+        <ul id="help-topic-list" class="fc-help-list"></ul>
+        <article id="help-detail" class="fc-help-detail" aria-live="polite"></article>
+      </section>
+    </main>
+
+    <script type="module" src="./options.js"></script>
+  </body>
+</html>
