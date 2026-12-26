@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en" data-theme="auto">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Foliocask Side Panel</title>
+    <link rel="stylesheet" href="./theme.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 14px;
+        background-color: var(--fc-bg);
+        color: var(--fc-fg);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      .fc-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .fc-title {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 800;
+      }
+      .fc-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .fc-row-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .fc-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .fc-list-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px;
+        border: 2px solid var(--fc-border);
+        border-radius: 8px;
+      }
+      .fc-empty {
+        padding: 14px;
+        border: 2px solid var(--fc-border);
+        border-radius: 8px;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .fc-status {
+        margin-top: 10px;
+        padding: 10px;
+        border: 2px solid var(--fc-border);
+        border-radius: 8px;
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="fc-header">
+      <h1 class="fc-title">Foliocask</h1>
+      <button type="button" id="sp-share-btn" class="fc-btn" aria-pressed="false">Share (0)</button>
+    </header>
+
+    <section class="fc-controls" aria-label="Notebook Boolean Search">
+      <input
+        type="search"
+        id="sp-search-input"
+        class="fc-input"
+        placeholder='Boolean search (AND, OR, NOT, "phrase", *, ?)...'
+        aria-label="Boolean notebook search"
+      />
+      <div class="fc-row-bar">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13px;cursor:pointer;">
+          <input type="checkbox" id="sp-select-all" class="fc-checkbox" />
+          <span>Select All</span>
+        </label>
+        <span id="sp-count" class="fc-text" style="font-size:12px;font-weight:600;">0 notebooks</span>
+      </div>
+    </section>
+
+    <main>
+      <ul id="sp-list" class="fc-list"></ul>
+      <div id="sp-empty" class="fc-empty" hidden>
+        Open <strong>notebooklm.google.com</strong> or <strong>notebook.google.com</strong> in the active tab to search and select your notebooks here.
+      </div>
+      <div id="sp-status" class="fc-status" hidden></div>
+    </main>
+
+    <script type="module" src="./sidepanel.js"></script>
+  </body>
+</html>
