@@ -7,7 +7,8 @@ import {
   toggleSelectAllVisible,
   deriveNotebookId,
   normalizeDiscoveredNotebook,
-  deduplicateNotebooks
+  deduplicateNotebooks,
+  paginateItems
 } from '../src/content/dom-adapter.js';
 
 test('readQueryFromUrl and buildUrlWithQuery sync ?q= cleanly', () => {
@@ -97,4 +98,35 @@ test('deriveNotebookId, normalizeDiscoveredNotebook, and deduplicateNotebooks', 
   assert.equal(deduped.length, 2);
   assert.equal(deduped[0].title, 'Intelligence Brief');
   assert.equal(deduped[1].id, 'nb_n2');
+});
+
+test('paginateItems caps each page to 8 or fewer results and clamps page bounds', () => {
+  const fifteen = Array.from({ length: 15 }, (_, idx) => ({ id: `nb_${idx + 1}` }));
+
+  const page1 = paginateItems(fifteen, 1, 8);
+  assert.equal(page1.pageItems.length, 8);
+  assert.equal(page1.totalPages, 2);
+  assert.equal(page1.startIndex, 1);
+  assert.equal(page1.endIndex, 8);
+  assert.equal(page1.hasPrev, false);
+  assert.equal(page1.hasNext, true);
+
+  const page2 = paginateItems(fifteen, 2, 8);
+  assert.equal(page2.pageItems.length, 7);
+  assert.equal(page2.startIndex, 9);
+  assert.equal(page2.endIndex, 15);
+  assert.equal(page2.hasPrev, true);
+  assert.equal(page2.hasNext, false);
+
+  // Out-of-bounds page clamps safely
+  const clampedHigh = paginateItems(fifteen, 99, 8);
+  assert.equal(clampedHigh.page, 2);
+  assert.equal(clampedHigh.pageItems.length, 7);
+
+  // Empty list returns 0 items on page 1 of 1
+  const empty = paginateItems([], 1, 8);
+  assert.equal(empty.pageItems.length, 0);
+  assert.equal(empty.totalPages, 1);
+  assert.equal(empty.startIndex, 0);
+  assert.equal(empty.endIndex, 0);
 });

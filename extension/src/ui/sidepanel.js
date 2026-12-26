@@ -1,10 +1,20 @@
 import { filterNotebooks } from '../core/boolean-search.js';
-import { computeSelectionState, toggleSelectAllVisible } from '../content/dom-adapter.js';
+import {
+  computeSelectionState,
+  toggleSelectAllVisible,
+  paginateItems
+} from '../content/dom-adapter.js';
+
+const PAGE_SIZE = 8;
 
 const searchInput = document.getElementById('sp-search-input');
 const selectAllEl = document.getElementById('sp-select-all');
 const countEl = document.getElementById('sp-count');
 const listEl = document.getElementById('sp-list');
+const paginationEl = document.getElementById('sp-pagination');
+const prevBtn = document.getElementById('sp-prev-btn');
+const nextBtn = document.getElementById('sp-next-btn');
+const pageInfoEl = document.getElementById('sp-page-info');
 const emptyEl = document.getElementById('sp-empty');
 const statusEl = document.getElementById('sp-status');
 const shareBtn = document.getElementById('sp-share-btn');
@@ -19,7 +29,8 @@ const state = {
   query: '',
   notebooks: [],
   visibleIds: [],
-  selectedIds: new Set()
+  selectedIds: new Set(),
+  page: 1
 };
 
 function render() {
@@ -36,11 +47,20 @@ function render() {
   listEl.innerHTML = '';
   if (state.notebooks.length === 0) {
     emptyEl.hidden = false;
+    paginationEl.hidden = true;
     return;
   }
   emptyEl.hidden = true;
 
-  for (const nb of results) {
+  const paged = paginateItems(results, state.page, PAGE_SIZE);
+  state.page = paged.page;
+
+  paginationEl.hidden = paged.totalItems === 0;
+  prevBtn.disabled = !paged.hasPrev;
+  nextBtn.disabled = !paged.hasNext;
+  pageInfoEl.textContent = `Page ${paged.page} of ${paged.totalPages} (${paged.startIndex}–${paged.endIndex} of ${paged.totalItems})`;
+
+  for (const nb of paged.pageItems) {
     const li = document.createElement('li');
     li.className = 'fc-list-item';
 
@@ -100,8 +120,21 @@ async function loadActiveTabState() {
 
 searchInput.addEventListener('input', () => {
   state.query = searchInput.value;
+  state.page = 1;
   render();
   pushStateToActiveTab();
+});
+
+prevBtn.addEventListener('click', () => {
+  if (state.page > 1) {
+    state.page -= 1;
+    render();
+  }
+});
+
+nextBtn.addEventListener('click', () => {
+  state.page += 1;
+  render();
 });
 
 selectAllEl.addEventListener('change', () => {

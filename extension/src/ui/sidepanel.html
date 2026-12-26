@@ -67,6 +67,19 @@
         border-radius: 8px;
         font-size: 13px;
       }
+      .fc-pagination {
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 2px solid var(--fc-border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .fc-btn:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
     </style>
   </head>
   <body>
@@ -97,6 +110,11 @@
 
     <main>
       <ul id="sp-list" class="fc-list"></ul>
+      <nav id="sp-pagination" class="fc-pagination" aria-label="Notebook results pagination" hidden>
+        <button type="button" id="sp-prev-btn" class="fc-btn" aria-label="Previous page">Prev</button>
+        <span id="sp-page-info" class="fc-text" style="font-size:12px;font-weight:700;" aria-live="polite">Page 1 of 1</span>
+        <button type="button" id="sp-next-btn" class="fc-btn" aria-label="Next page">Next</button>
+      </nav>
       <div id="sp-empty" class="fc-empty" hidden>
         Open <strong>notebooklm.google.com</strong> or <strong>notebook.google.com</strong> in the active tab to search and select your notebooks here.
       </div>

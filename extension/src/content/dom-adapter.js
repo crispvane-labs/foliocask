@@ -124,6 +124,33 @@ export function normalizeDiscoveredNotebook(raw, index = 0) {
 }
 
 /**
+ * Paginate an array of items so at most pageSize (default 8) items are shown at once.
+ */
+export function paginateItems(items, requestedPage = 1, pageSize = 8) {
+  const list = Array.isArray(items) ? items : [];
+  const safeSize = Math.max(1, Number.parseInt(pageSize, 10) || 8);
+  const totalItems = list.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / safeSize));
+  const rawPage = Number.parseInt(requestedPage, 10);
+  const page = Math.min(totalPages, Math.max(1, Number.isFinite(rawPage) ? rawPage : 1));
+
+  const startOffset = (page - 1) * safeSize;
+  const pageItems = list.slice(startOffset, startOffset + safeSize);
+
+  return {
+    pageItems,
+    page,
+    pageSize: safeSize,
+    totalPages,
+    totalItems,
+    startIndex: totalItems === 0 ? 0 : startOffset + 1,
+    endIndex: startOffset + pageItems.length,
+    hasPrev: page > 1,
+    hasNext: page < totalPages
+  };
+}
+
+/**
  * Deduplicate discovered notebook records by ID (preserving first occurrence order).
  */
 export function deduplicateNotebooks(items) {
