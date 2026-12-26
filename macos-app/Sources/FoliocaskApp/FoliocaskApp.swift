@@ -76,6 +76,7 @@ struct AboutFoliocaskView: View {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     private let prefs = AppPreferences()
     private let windowPersistence = WindowPersistenceManager()
+    private let libraryVM = LibraryViewModel()
 
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
@@ -208,9 +209,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         guard let mainWindow else { return }
         let isSettingsVisible = settingsWindow?.isVisible ?? false
         mainWindow.contentViewController = NSHostingController(
-            rootView: MainPlaceholderView(
+            rootView: MainView(
+                viewModel: libraryVM,
                 onToggleSettings: { [weak self] in self?.toggleSettingsWindow() },
-                isSettingsVisible: isSettingsVisible
+                isSettingsVisible: isSettingsVisible,
+                onOpenShare: { [weak self] selected in
+                    self?.libraryVM.statusMessage = "Ready to bundle \(selected.count) notebook(s): \(selected.map(\.title).joined(separator: " | ")) (Local 127.0.0.1 Share & Offline Export wire in Features M3–M5)."
+                }
             )
         )
     }
