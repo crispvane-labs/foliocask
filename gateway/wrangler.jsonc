@@ -1,0 +1,26 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "foliocask-gateway",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "vars": {
+    "PUBLIC_ORIGIN": "https://foliocask.crispvanelabs.com"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "foliocask-bundles-db",
+      "database_id": "REPLACE_WITH_PROVISIONED_D1_ID"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUNDLES",
+      "bucket_name": "foliocask-bundles-r2"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 */6 * * *"]
+  }
+}
