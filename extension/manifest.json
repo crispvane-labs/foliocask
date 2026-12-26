@@ -39,7 +39,10 @@
     {
       "resources": [
         "src/core/boolean-search.js",
+        "src/core/matryoshka.js",
+        "src/core/pii-scanner.js",
         "src/content/dom-adapter.js",
+        "src/content/extractor.js",
         "src/ui/theme.css"
       ],
       "matches": [
