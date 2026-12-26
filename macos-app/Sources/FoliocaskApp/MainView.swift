@@ -110,6 +110,7 @@ public struct MainView: View {
     @ObservedObject public var viewModel: LibraryViewModel
     public let onToggleSettings: () -> Void
     public let isSettingsVisible: Bool
+    public let onOpenLinksManager: () -> Void
     public let onOpenShare: ([NotebookItem]) -> Void
 
     @State private var showAddSheet = false
@@ -124,11 +125,13 @@ public struct MainView: View {
         viewModel: LibraryViewModel,
         onToggleSettings: @escaping () -> Void,
         isSettingsVisible: Bool,
+        onOpenLinksManager: @escaping () -> Void,
         onOpenShare: @escaping ([NotebookItem]) -> Void
     ) {
         self.viewModel = viewModel
         self.onToggleSettings = onToggleSettings
         self.isSettingsVisible = isSettingsVisible
+        self.onOpenLinksManager = onOpenLinksManager
         self.onOpenShare = onOpenShare
     }
 
@@ -153,6 +156,8 @@ public struct MainView: View {
                 Button("Add Notebook") { showAddSheet = true }
                     .buttonStyle(MonochromeButtonStyle(isSelected: false))
                 Button("Import File") { showFileImporter = true }
+                    .buttonStyle(MonochromeButtonStyle(isSelected: false))
+                Button("Links") { onOpenLinksManager() }
                     .buttonStyle(MonochromeButtonStyle(isSelected: false))
                 Button("Settings") { onToggleSettings() }
                     .buttonStyle(MonochromeButtonStyle(isSelected: isSettingsVisible))

@@ -77,19 +77,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     private let prefs = AppPreferences()
     private let windowPersistence = WindowPersistenceManager()
     private let libraryVM = LibraryViewModel()
+    private let linkStore = LocalLinkStore()
+    private lazy var loopbackServer = LoopbackServer(store: linkStore)
 
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var helpWindow: NSWindow?
     private var aboutWindow: NSWindow?
+    private var shareWindow: NSWindow?
+    private var linksManagerWindow: NSWindow?
     private var selectedHelpTopicID: String = HelpTopic.standardMacTopics.first?.id ?? "features-and-usage"
 
     private let sidebarToolbarItemID = NSToolbarItem.Identifier("fc.toggleSettingsSidebar")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         prefs.applyAppearance()
+        try? loopbackServer.start(preferredPort: 48291)
         buildAlphabetizedMenuBar()
         showMainWindow()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        loopbackServer.stop()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -175,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         let windowMenuItem = NSMenuItem()
         let windowMenu = NSMenu(title: "Window")
         windowMenu.addItem(withTitle: "Show Main Window", action: #selector(showMainWindowAction), keyEquivalent: "")
+        windowMenu.addItem(withTitle: "Local Links Manager", action: #selector(openLinksManagerWindow), keyEquivalent: "")
         windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "")
         windowMenuItem.submenu = windowMenu
         mainMenu.addItem(windowMenuItem)
@@ -213,11 +223,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
                 viewModel: libraryVM,
                 onToggleSettings: { [weak self] in self?.toggleSettingsWindow() },
                 isSettingsVisible: isSettingsVisible,
+                onOpenLinksManager: { [weak self] in self?.openLinksManagerWindow() },
                 onOpenShare: { [weak self] selected in
-                    self?.libraryVM.statusMessage = "Ready to bundle \(selected.count) notebook(s): \(selected.map(\.title).joined(separator: " | ")) (Local 127.0.0.1 Share & Offline Export wire in Features M3–M5)."
+                    self?.openShareWindow(notebooks: selected)
                 }
             )
         )
+    }
+
+    private func openShareWindow(notebooks: [NotebookItem]) {
+        let baseURL = loopbackServer.baseURL
+        let view = ShareSheetView(
+            notebooks: notebooks,
+            linkStore: linkStore,
+            loopbackBaseURL: baseURL,
+            onClose: { [weak self] in self?.shareWindow?.orderOut(nil) },
+            onOpenLinksManager: { [weak self] in self?.openLinksManagerWindow() }
+        )
+
+        if let existing = shareWindow {
+            existing.contentViewController = NSHostingController(rootView: view)
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 660, height: 580),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Foliocask — Share Offline Bundle"
+        win.isReleasedWhenClosed = false
+        win.contentViewController = NSHostingController(rootView: view)
+        windowPersistence.restore(window: win, windowID: "share", defaultSize: NSSize(width: 660, height: 580))
+        shareWindow = win
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func openLinksManagerWindow() {
+        let baseURL = loopbackServer.baseURL
+        let view = LinksManagerView(linkStore: linkStore, loopbackBaseURL: baseURL)
+
+        if let existing = linksManagerWindow {
+            existing.contentViewController = NSHostingController(rootView: view)
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 780, height: 540),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Foliocask — Local Links Manager (127.0.0.1)"
+        win.isReleasedWhenClosed = false
+        win.contentViewController = NSHostingController(rootView: view)
+        windowPersistence.restore(window: win, windowID: "linksManager", defaultSize: NSSize(width: 780, height: 540))
+        linksManagerWindow = win
+        win.makeKeyAndOrderFront(nil)
     }
 
     @objc private func showMainWindowAction() {
