@@ -1,0 +1,369 @@
+import AppKit
+import SwiftUI
+import FoliocaskCore
+
+struct MainPlaceholderView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let onToggleSettings: () -> Void
+    let isSettingsVisible: Bool
+
+    var body: some View {
+        let palette = MonochromePalette(colorScheme: colorScheme)
+
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Foliocask for macOS")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(palette.foreground)
+                    Text("100% Offline, Private & Own-Use Matryoshka Notebook Bundler")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(palette.foreground)
+                }
+                Spacer()
+                Button(isSettingsVisible ? "Hide Settings" : "Settings") {
+                    onToggleSettings()
+                }
+                .buttonStyle(MonochromeButtonStyle(isSelected: isSettingsVisible))
+            }
+            .padding(.bottom, 8)
+            .overlay(Rectangle().frame(height: 2).foregroundStyle(palette.foreground), alignment: .bottom)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Feature M1 Foundation Active")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(palette.foreground)
+                Text("• Pure monochrome accessible Light / Dark / Auto modes\n• Alphabetized Menu Bar (Edit, File, Help, Settings, View, Window)\n• About Foliocask under the Foliocask app menu\n• Titlebar sidebar button toggles Settings cleanly\n• Persistent multi-monitor window size & position across reboots\n\nNext: Feature M2 wires the MIT Boolean search bar, local notebook library, left-row checkboxes (Select All / uncheck), and 8-item pagination.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.foreground)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.foreground, lineWidth: 2))
+
+            Spacer()
+        }
+        .padding(20)
+        .background(palette.background)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct AboutFoliocaskView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let palette = MonochromePalette(colorScheme: colorScheme)
+        VStack(spacing: 12) {
+            Text("Foliocask")
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(palette.foreground)
+            Text("Version 0.1.0 (100% Offline macOS Edition)")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(palette.foreground)
+            Text("Private, own-use Matryoshka notebook bundler with local 127.0.0.1 loopback server and offline .md/.html export. Zero cloud servers, zero accounts, zero telemetry.")
+                .multilineTextAlignment(.center)
+                .font(.system(size: 12))
+                .foregroundStyle(palette.foreground)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(palette.background)
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
+    private let prefs = AppPreferences()
+    private let windowPersistence = WindowPersistenceManager()
+
+    private var mainWindow: NSWindow?
+    private var settingsWindow: NSWindow?
+    private var helpWindow: NSWindow?
+    private var aboutWindow: NSWindow?
+    private var selectedHelpTopicID: String = HelpTopic.standardMacTopics.first?.id ?? "features-and-usage"
+
+    private let sidebarToolbarItemID = NSToolbarItem.Identifier("fc.toggleSettingsSidebar")
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        prefs.applyAppearance()
+        buildAlphabetizedMenuBar()
+        showMainWindow()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            showMainWindow()
+        }
+        return true
+    }
+
+    // MARK: - Alphabetized Menu Bar (Foliocask, Edit, File, Help, Settings, View, Window)
+    private func buildAlphabetizedMenuBar() {
+        let mainMenu = NSMenu()
+
+        // 1. OS-mandatory App Menu: Foliocask (includes About Foliocask)
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu(title: "Foliocask")
+        appMenu.addItem(withTitle: "About Foliocask", action: #selector(openAboutWindow), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit Foliocask", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        // 2. Edit
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        // 3. File
+        let fileMenuItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "File")
+        fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "")
+        fileMenuItem.submenu = fileMenu
+        mainMenu.addItem(fileMenuItem)
+
+        // 4. Help (Search Help fixed at top; alphabetically sorted topics below; NO About; NO Search Operators)
+        let helpMenuItem = NSMenuItem()
+        let helpMenu = NSMenu(title: "Help")
+        let searchHelpItem = NSMenuItem(title: "Search Help", action: #selector(openHelpSearch), keyEquivalent: "")
+        helpMenu.addItem(searchHelpItem)
+        helpMenu.addItem(.separator())
+        for topic in HelpTopic.standardMacTopics {
+            let item = NSMenuItem(title: topic.title, action: #selector(openHelpTopic(_:)), keyEquivalent: "")
+            item.representedObject = topic.id
+            helpMenu.addItem(item)
+        }
+        helpMenuItem.submenu = helpMenu
+        mainMenu.addItem(helpMenuItem)
+
+        // 5. Settings (Single instance on same menu bar row as Help)
+        let settingsMenuItem = NSMenuItem()
+        let settingsMenu = NSMenu(title: "Settings")
+        settingsMenu.addItem(withTitle: "Open / Toggle Settings", action: #selector(toggleSettingsWindow), keyEquivalent: "")
+        settingsMenu.addItem(.separator())
+
+        let appearanceSubItem = NSMenuItem(title: "Switch Light/Dark modes", action: nil, keyEquivalent: "")
+        let appearanceSubMenu = NSMenu(title: "Switch Light/Dark modes")
+        for mode in AppearanceMode.allCases {
+            let mItem = NSMenuItem(title: mode.label, action: #selector(selectAppearanceMode(_:)), keyEquivalent: "")
+            mItem.representedObject = mode.rawValue
+            appearanceSubMenu.addItem(mItem)
+        }
+        appearanceSubItem.submenu = appearanceSubMenu
+        settingsMenu.addItem(appearanceSubItem)
+
+        settingsMenu.addItem(withTitle: "Launch app at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        settingsMenu.addItem(withTitle: "Shortcut Mapping", action: #selector(openSettingsWindow), keyEquivalent: "")
+        settingsMenuItem.submenu = settingsMenu
+        mainMenu.addItem(settingsMenuItem)
+
+        // 6. View
+        let viewMenuItem = NSMenuItem()
+        let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(withTitle: "Toggle Settings Sidebar", action: #selector(toggleSettingsWindow), keyEquivalent: "")
+        viewMenuItem.submenu = viewMenu
+        mainMenu.addItem(viewMenuItem)
+
+        // 7. Window
+        let windowMenuItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Show Main Window", action: #selector(showMainWindowAction), keyEquivalent: "")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "")
+        windowMenuItem.submenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
+        NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
+    }
+
+    // MARK: - Titlebar sidebar.left button
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [sidebarToolbarItemID, .flexibleSpace]
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [sidebarToolbarItemID, .flexibleSpace]
+    }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        guard itemIdentifier == sidebarToolbarItemID else { return nil }
+        let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+        item.label = "Settings"
+        item.paletteLabel = "Toggle Settings Window"
+        item.toolTip = "Hide or Unhide Settings Window"
+        item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "Toggle Settings Window")
+        item.target = self
+        item.action = #selector(toggleSettingsWindow)
+        return item
+    }
+
+    // MARK: - Window Management
+    private func refreshMainRootView() {
+        guard let mainWindow else { return }
+        let isSettingsVisible = settingsWindow?.isVisible ?? false
+        mainWindow.contentViewController = NSHostingController(
+            rootView: MainPlaceholderView(
+                onToggleSettings: { [weak self] in self?.toggleSettingsWindow() },
+                isSettingsVisible: isSettingsVisible
+            )
+        )
+    }
+
+    @objc private func showMainWindowAction() {
+        showMainWindow()
+    }
+
+    private func showMainWindow() {
+        if let existing = mainWindow {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 920, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Foliocask"
+        win.isReleasedWhenClosed = false
+
+        let toolbar = NSToolbar(identifier: "FoliocaskMainToolbar")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        win.toolbar = toolbar
+
+        mainWindow = win
+        refreshMainRootView()
+        windowPersistence.restore(window: win, windowID: "main", defaultSize: NSSize(width: 920, height: 640))
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func openSettingsWindow() {
+        if let existing = settingsWindow {
+            existing.makeKeyAndOrderFront(nil)
+            refreshMainRootView()
+            return
+        }
+
+        // First-open Settings window dimensions must match the exact width & height of main window
+        let mainSize = mainWindow?.frame.size ?? NSSize(width: 920, height: 640)
+        let win = NSWindow(
+            contentRect: NSRect(origin: .zero, size: mainSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Foliocask — Settings"
+        win.isReleasedWhenClosed = false
+        win.contentViewController = NSHostingController(rootView: SettingsView(prefs: prefs))
+
+        if windowPersistence.hasSavedLayout(for: "settings") {
+            windowPersistence.restore(window: win, windowID: "settings", defaultSize: mainSize)
+        } else {
+            win.identifier = NSUserInterfaceItemIdentifier("settings")
+            win.delegate = windowPersistence
+            win.setFrame(NSRect(origin: .zero, size: mainSize), display: true)
+            win.center()
+        }
+
+        settingsWindow = win
+        win.makeKeyAndOrderFront(nil)
+        refreshMainRootView()
+    }
+
+    @objc private func toggleSettingsWindow() {
+        if let existing = settingsWindow, existing.isVisible {
+            windowPersistence.record(window: existing)
+            existing.orderOut(nil)
+            refreshMainRootView()
+        } else {
+            openSettingsWindow()
+        }
+    }
+
+    @objc private func openHelpSearch() {
+        openIsolatedHelpWindow(topicID: HelpTopic.standardMacTopics.first?.id ?? "features-and-usage")
+    }
+
+    @objc private func openHelpTopic(_ sender: NSMenuItem) {
+        let topicID = (sender.representedObject as? String) ?? "features-and-usage"
+        openIsolatedHelpWindow(topicID: topicID)
+    }
+
+    private func openIsolatedHelpWindow(topicID: String) {
+        selectedHelpTopicID = topicID
+        let binding = Binding<String>(
+            get: { [weak self] in self?.selectedHelpTopicID ?? topicID },
+            set: { [weak self] newVal in self?.selectedHelpTopicID = newVal }
+        )
+
+        if let existing = helpWindow {
+            existing.contentViewController = NSHostingController(rootView: HelpView(selectedTopicID: binding))
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 500),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Foliocask — Help"
+        win.isReleasedWhenClosed = false
+        win.contentViewController = NSHostingController(rootView: HelpView(selectedTopicID: binding))
+        windowPersistence.restore(window: win, windowID: "help", defaultSize: NSSize(width: 720, height: 500))
+        helpWindow = win
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func openAboutWindow() {
+        if let existing = aboutWindow {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 220),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "About Foliocask"
+        win.isReleasedWhenClosed = false
+        win.contentViewController = NSHostingController(rootView: AboutFoliocaskView())
+        win.center()
+        aboutWindow = win
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func selectAppearanceMode(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let mode = AppearanceMode(rawValue: raw) {
+            prefs.appearanceMode = mode
+        }
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        prefs.launchAtLogin.toggle()
+    }
+}
+
+@main
+struct FoliocaskEntrypoint {
+    static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.run()
+    }
+}
