@@ -96,6 +96,13 @@ public final class LibraryViewModel: ObservableObject {
         }
     }
 
+    public func mergeSyncedNotebooks(_ synced: [NotebookItem]) {
+        let result = GoogleNotebookSyncParser.merge(existing: notebooks, synced: synced)
+        notebooks = result.merged
+        persist()
+        statusMessage = "Synced Google Notebooks: \(result.addedCount) added, \(result.updatedCount) updated."
+    }
+
     public func selectedNotebooks() -> [NotebookItem] {
         notebooks.filter { selectedIDs.contains($0.id) }
     }
@@ -110,6 +117,7 @@ public struct MainView: View {
     @ObservedObject public var viewModel: LibraryViewModel
     public let onToggleSettings: () -> Void
     public let isSettingsVisible: Bool
+    public let onOpenGoogleLogin: () -> Void
     public let onOpenLinksManager: () -> Void
     public let onOpenShare: ([NotebookItem]) -> Void
 
@@ -125,12 +133,14 @@ public struct MainView: View {
         viewModel: LibraryViewModel,
         onToggleSettings: @escaping () -> Void,
         isSettingsVisible: Bool,
+        onOpenGoogleLogin: @escaping () -> Void,
         onOpenLinksManager: @escaping () -> Void,
         onOpenShare: @escaping ([NotebookItem]) -> Void
     ) {
         self.viewModel = viewModel
         self.onToggleSettings = onToggleSettings
         self.isSettingsVisible = isSettingsVisible
+        self.onOpenGoogleLogin = onOpenGoogleLogin
         self.onOpenLinksManager = onOpenLinksManager
         self.onOpenShare = onOpenShare
     }
@@ -153,6 +163,8 @@ public struct MainView: View {
                         .foregroundStyle(palette.foreground)
                 }
                 Spacer()
+                Button("Google Login") { onOpenGoogleLogin() }
+                    .buttonStyle(MonochromeButtonStyle(isSelected: false))
                 Button("Add Notebook") { showAddSheet = true }
                     .buttonStyle(MonochromeButtonStyle(isSelected: false))
                 Button("Import File") { showFileImporter = true }

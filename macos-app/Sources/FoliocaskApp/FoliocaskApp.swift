@@ -79,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     private let libraryVM = LibraryViewModel()
     private let linkStore = LocalLinkStore()
     private lazy var loopbackServer = LoopbackServer(store: linkStore)
+    private lazy var googleWebController = GoogleNotebookWebController()
 
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
@@ -86,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     private var aboutWindow: NSWindow?
     private var shareWindow: NSWindow?
     private var linksManagerWindow: NSWindow?
+    private var googleLoginWindow: NSWindow?
     private var selectedHelpTopicID: String = HelpTopic.standardMacTopics.first?.id ?? "features-and-usage"
 
     private let sidebarToolbarItemID = NSToolbarItem.Identifier("fc.toggleSettingsSidebar")
@@ -223,12 +225,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
                 viewModel: libraryVM,
                 onToggleSettings: { [weak self] in self?.toggleSettingsWindow() },
                 isSettingsVisible: isSettingsVisible,
+                onOpenGoogleLogin: { [weak self] in self?.openGoogleLoginWindow() },
                 onOpenLinksManager: { [weak self] in self?.openLinksManagerWindow() },
                 onOpenShare: { [weak self] selected in
                     self?.openShareWindow(notebooks: selected)
                 }
             )
         )
+    }
+
+    @objc private func openGoogleLoginWindow() {
+        let view = GoogleNotebookLoginView(controller: googleWebController) { [weak self] synced in
+            self?.libraryVM.mergeSyncedNotebooks(synced)
+        }
+
+        if let existing = googleLoginWindow {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 980, height: 680),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Foliocask — Google Notebook Login & Sync"
+        win.isReleasedWhenClosed = false
+        win.contentViewController = NSHostingController(rootView: view)
+        windowPersistence.restore(window: win, windowID: "googleLogin", defaultSize: NSSize(width: 980, height: 680))
+        googleLoginWindow = win
+        win.makeKeyAndOrderFront(nil)
     }
 
     private func openShareWindow(notebooks: [NotebookItem]) {

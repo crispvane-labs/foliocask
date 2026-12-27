@@ -28,8 +28,8 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/FoliocaskApp"
 chmod +x "$APP_BUNDLE/Contents/MacOS/FoliocaskApp"
 
-if [ -f "$ROOT_DIR/extension/src/assets/icon-128.png" ]; then
-  cp "$ROOT_DIR/extension/src/assets/icon-128.png" "$APP_BUNDLE/Contents/Resources/AppIcon.png"
+if [ -f "$SCRIPT_DIR/make-icns.mjs" ]; then
+  node "$SCRIPT_DIR/make-icns.mjs" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 fi
 
 cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
@@ -41,6 +41,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
   <string>en</string>
   <key>CFBundleExecutable</key>
   <string>FoliocaskApp</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>com.crispvanelabs.foliocask.offline</string>
   <key>CFBundleInfoDictionaryVersion</key>
