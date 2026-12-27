@@ -79,7 +79,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     private let libraryVM = LibraryViewModel()
     private let linkStore = LocalLinkStore()
     private lazy var loopbackServer = LoopbackServer(store: linkStore)
-    private lazy var googleWebController = GoogleNotebookWebController()
 
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
@@ -94,6 +93,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         prefs.applyAppearance()
+        loopbackServer.onNotebooksSynced = { [weak self] synced in
+            Task { @MainActor in
+                self?.libraryVM.mergeSyncedNotebooks(synced)
+            }
+        }
         try? loopbackServer.start(preferredPort: 48291)
         buildAlphabetizedMenuBar()
         showMainWindow()
@@ -235,25 +239,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     }
 
     @objc private func openGoogleLoginWindow() {
-        let view = GoogleNotebookLoginView(controller: googleWebController) { [weak self] synced in
+        let view = GoogleNotebookLoginView(
+            loopbackBaseURL: loopbackServer.baseURL,
+            syncToken: loopbackServer.syncToken
+        ) { [weak self] synced in
             self?.libraryVM.mergeSyncedNotebooks(synced)
         }
 
         if let existing = googleLoginWindow {
+            existing.contentViewController = NSHostingController(rootView: view)
             existing.makeKeyAndOrderFront(nil)
             return
         }
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 980, height: 680),
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 540),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
-        win.title = "Foliocask — Google Notebook Login & Sync"
+        win.title = "Foliocask — Google Notebook Browser Sign-In & Sync"
         win.isReleasedWhenClosed = false
         win.contentViewController = NSHostingController(rootView: view)
-        windowPersistence.restore(window: win, windowID: "googleLogin", defaultSize: NSSize(width: 980, height: 680))
+        windowPersistence.restore(window: win, windowID: "googleLogin", defaultSize: NSSize(width: 720, height: 540))
         googleLoginWindow = win
         win.makeKeyAndOrderFront(nil)
     }

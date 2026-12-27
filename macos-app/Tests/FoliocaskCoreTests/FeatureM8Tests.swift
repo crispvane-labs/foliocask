@@ -45,4 +45,40 @@ final class FeatureM8Tests: XCTestCase {
         XCTAssertTrue(merged.merged.contains(where: { $0.id == "nb_abc-123" && $0.title == "The Intelligence of the Self-Taught" }))
         XCTAssertTrue(merged.merged.contains(where: { $0.id == "nb_custom_2" }))
     }
+
+    func testLoopbackLocalSyncEndpointRequiresValidTokenAndParsesNotebooks() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fc-sync-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = LocalLinkStore(baseDirectory: dir)
+        let server = LoopbackServer(store: store, syncToken: "test-sync-token-1234567890")
+        final class CounterBox: @unchecked Sendable { var count = 0 }
+        let box = CounterBox()
+        server.onNotebooksSynced = { items in
+            box.count = items.count
+        }
+
+        let body = #"[{"title":"Browser Synced Notebook","url":"https://notebooklm.google.com/notebook/sync1"}]"#
+
+        // Missing token -> 401
+        let unauth = server.dispatchRequest(
+            method: "POST",
+            target: "/api/local-sync",
+            headers: ["origin": "https://notebooklm.google.com"],
+            body: body
+        )
+        XCTAssertEqual(unauth.statusCode, 401)
+        XCTAssertEqual(box.count, 0)
+
+        // Valid token -> 200 and callback invoked
+        let ok = server.dispatchRequest(
+            method: "POST",
+            target: "/api/local-sync?token=test-sync-token-1234567890",
+            headers: ["origin": "https://notebooklm.google.com"],
+            body: body
+        )
+        XCTAssertEqual(ok.statusCode, 200)
+        XCTAssertEqual(box.count, 1)
+        XCTAssertEqual(ok.headers["Access-Control-Allow-Origin"], "https://notebooklm.google.com")
+    }
 }

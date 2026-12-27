@@ -1,205 +1,187 @@
 import AppKit
 import SwiftUI
-import WebKit
 import FoliocaskCore
 
-@MainActor
-public final class GoogleNotebookWebController: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
-    @Published public var currentURLString: String = "https://notebook.google.com/"
-    @Published public var isLoading: Bool = false
-    @Published public var statusMessage: String = "Sign in with Password / 2FA (click 'Try another way' if Passkey appears — macOS WebView cannot use Passkeys), then click Sync Visible Notebooks."
-
-    public let webView: WKWebView
-
-    public override init() {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
-        config.preferences.javaScriptCanOpenWindowsAutomatically = true
-
-        // macOS WKWebView cannot complete cross-domain Google Passkey / WebAuthn prompts.
-        // Report platform/conditional Passkey authenticators as unavailable so Google Sign-In
-        // cleanly offers Password + 2-Step Verification instead of failing on Passkey.
-        let passkeyFallbackScript = WKUserScript(
-            source: """
-            (() => {
-              if (typeof window.PublicKeyCredential !== 'undefined') {
-                try {
-                  window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(false);
-                  window.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
-                } catch (_) {}
-              }
-            })();
-            """,
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: false
-        )
-        config.userContentController.addUserScript(passkeyFallbackScript)
-
-        self.webView = WKWebView(frame: .zero, configuration: config)
-        super.init()
-        self.webView.navigationDelegate = self
-        self.webView.uiDelegate = self
-        self.webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
-        load(urlString: "https://notebook.google.com/")
-    }
-
-    public func webView(
-        _ webView: WKWebView,
-        createWebViewWith configuration: WKWebViewConfiguration,
-        for navigationAction: WKNavigationAction,
-        windowFeatures: WKWindowFeatures
-    ) -> WKWebView? {
-        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-            webView.load(URLRequest(url: url))
-        }
-        return nil
-    }
-
-    public func load(urlString: String) {
-        guard let url = URL(string: urlString) else { return }
-        currentURLString = urlString
-        webView.load(URLRequest(url: url))
-    }
-
-    public func reload() {
-        webView.reload()
-    }
-
-    public func syncVisibleNotebooks(completion: @escaping ([NotebookItem]) -> Void) {
-        statusMessage = "Reading visible notebooks from current page..."
-        webView.evaluateJavaScript(GoogleNotebookSyncParser.domExtractionScript) { [weak self] result, error in
-            Task { @MainActor in
-                guard let self else { return }
-                if let error {
-                    self.statusMessage = "Sync error: \(error.localizedDescription)"
-                    return
-                }
-                guard let jsonStr = result as? String else {
-                    self.statusMessage = "No notebooks detected on this page yet. Make sure you are signed in and viewing your notebooks list."
-                    return
-                }
-                do {
-                    let parsed = try GoogleNotebookSyncParser.parse(jsonString: jsonStr)
-                    if parsed.isEmpty {
-                        self.statusMessage = "0 notebooks found on this view. Scroll or switch between notebook.google.com / notebooklm.google.com and try again."
-                    } else {
-                        self.statusMessage = "Synced \(parsed.count) notebook(s) into Foliocask offline library."
-                        completion(parsed)
-                    }
-                } catch {
-                    self.statusMessage = "Could not parse notebook list: \(error.localizedDescription)"
-                }
-            }
-        }
-    }
-
-    public func signOutAndClearSession() {
-        let store = WKWebsiteDataStore.default()
-        let types = WKWebsiteDataStore.allWebsiteDataTypes()
-        store.fetchDataRecords(ofTypes: types) { records in
-            let googleRecords = records.filter { rec in
-                let name = rec.displayName.lowercased()
-                return name.contains("google") || name.contains("notebook") || name.contains("gstatic")
-            }
-            store.removeData(ofTypes: types, for: googleRecords) {
-                Task { @MainActor in
-                    self.statusMessage = "Signed out and cleared local Google WebKit session."
-                    self.load(urlString: "https://notebook.google.com/")
-                }
-            }
-        }
-    }
-
-    public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        isLoading = true
-        if let url = webView.url?.absoluteString {
-            currentURLString = url
-        }
-    }
-
-    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        isLoading = false
-        if let url = webView.url?.absoluteString {
-            currentURLString = url
-        }
-    }
-
-    public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        isLoading = false
-        statusMessage = "Navigation failed: \(error.localizedDescription)"
-    }
-}
-
-struct WebViewHost: NSViewRepresentable {
-    let webView: WKWebView
-
-    func makeNSView(context: Context) -> WKWebView { webView }
-    func updateNSView(_ nsView: WKWebView, context: Context) {}
-}
-
+/// Default-Browser Google Sign-In & Local 127.0.0.1 Sync Window.
+/// Opens notebook.google.com / notebooklm.google.com directly in the user's default
+/// macOS browser (Chrome/Safari) so Google Passkeys work 100% natively, then receives
+/// user-authorized notebooks locally over 127.0.0.1 (never leaving the Mac).
 public struct GoogleNotebookLoginView: View {
     @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject public var controller: GoogleNotebookWebController
+    public let loopbackBaseURL: String
+    public let syncToken: String
     public let onSynced: ([NotebookItem]) -> Void
 
-    public init(controller: GoogleNotebookWebController, onSynced: @escaping ([NotebookItem]) -> Void) {
-        self.controller = controller
+    @State private var activeSite: String = "notebook.google.com"
+    @State private var copiedScript: Bool = false
+    @State private var pastedInput: String = ""
+    @State private var statusMessage: String = "Click notebook.google.com or notebooklm.google.com to sign in with your default browser (Passkeys supported natively)."
+
+    public init(
+        loopbackBaseURL: String,
+        syncToken: String,
+        onSynced: @escaping ([NotebookItem]) -> Void
+    ) {
+        self.loopbackBaseURL = loopbackBaseURL
+        self.syncToken = syncToken
         self.onSynced = onSynced
+    }
+
+    private func openInDefaultBrowser(_ urlString: String, label: String) {
+        activeSite = label
+        if let url = URL(string: urlString) {
+            NSWorkspace.shared.open(url)
+            statusMessage = "Opened \(label) in your default web browser. Sign in with Passkey/Google there, then sync back below."
+        }
+    }
+
+    private func buildBrowserSyncSnippet() -> String {
+        let endpoint = "\(loopbackBaseURL)/api/local-sync?token=\(syncToken)"
+        return """
+        (() => {
+          const selectors = ['[data-notebook-id]','project-button','a[href*="/notebook/"]','tr[role="row"]','[role="listitem"]','mat-card'];
+          const matched = new Set(); const out = [];
+          for (const sel of selectors) {
+            for (const el of document.querySelectorAll(sel)) {
+              let nested = false;
+              for (const ex of matched) { if (ex.contains(el) || el.contains(ex)) { nested = true; break; } }
+              if (nested) continue;
+              const link = el.matches('a[href]') ? el : el.querySelector('a[href*="/notebook/"], a[href]');
+              const href = link ? (link.href || link.getAttribute('href') || '') : '';
+              const h = el.querySelector('h1,h2,h3,h4,[role="heading"],.project-button-title,.title');
+              const title = ((h ? h.textContent : el.textContent) || '').replace(/\\s+/g, ' ').trim();
+              if (!title || title.length < 2) continue;
+              if (!href && !el.hasAttribute('data-notebook-id') && el.tagName.toLowerCase() !== 'project-button') continue;
+              matched.add(el);
+              out.push({ id: el.getAttribute('data-notebook-id') || null, title: title.slice(0,180), url: href || location.href, summary: (el.getAttribute('aria-label') || '').trim() });
+            }
+          }
+          fetch('\(endpoint)', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) })
+            .then(r => r.json()).then(d => alert('Foliocask synced ' + (d.synced || 0) + ' notebook(s) to macOS app!'))
+            .catch(e => alert('Foliocask sync failed: ' + e.message));
+        })();
+        """
+    }
+
+    private func importPasted() {
+        let trimmed = pastedInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            statusMessage = "Paste one or more Google Notebook URLs (one per line) or JSON first."
+            return
+        }
+
+        if trimmed.hasPrefix("["), let parsed = try? GoogleNotebookSyncParser.parse(jsonString: trimmed), !parsed.isEmpty {
+            onSynced(parsed)
+            pastedInput = ""
+            statusMessage = "Imported \(parsed.count) notebook(s) from pasted JSON."
+            return
+        }
+
+        let lines = trimmed.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        var items: [NotebookItem] = []
+        for (idx, line) in lines.enumerated() {
+            let id = GoogleNotebookSyncParser.deriveID(explicitID: nil, url: line, title: line, fallbackIndex: idx)
+            let title = line.hasPrefix("http") ? "Google Notebook (\(id))" : line
+            items.append(NotebookItem(
+                id: id,
+                title: title,
+                sourceUrl: line.hasPrefix("http") ? line : "",
+                summary: "Added from browser session",
+                sources: line.hasPrefix("http") ? [NotebookSource(title: title, url: line, type: "google-notebook")] : [],
+                tags: ["google-notebook"]
+            ))
+        }
+
+        if !items.isEmpty {
+            onSynced(items)
+            pastedInput = ""
+            statusMessage = "Imported \(items.count) notebook link(s) into your offline library."
+        }
     }
 
     public var body: some View {
         let palette = MonochromePalette(colorScheme: colorScheme)
-        let isNotebookLM = controller.currentURLString.contains("notebooklm.google.com")
 
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Button("notebook.google.com") {
-                        controller.load(urlString: "https://notebook.google.com/")
-                    }
-                    .buttonStyle(MonochromeButtonStyle(isSelected: !isNotebookLM))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Google Notebook Sign-In & Local Sync")
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundStyle(palette.foreground)
 
-                    Button("notebooklm.google.com") {
-                        controller.load(urlString: "https://notebooklm.google.com/")
-                    }
-                    .buttonStyle(MonochromeButtonStyle(isSelected: isNotebookLM))
-
-                    Button("Reload") {
-                        controller.reload()
-                    }
-                    .buttonStyle(MonochromeButtonStyle(isSelected: false))
-
-                    Spacer()
-
-                    Button("Sync Visible Notebooks") {
-                        controller.syncVisibleNotebooks { items in
-                            onSynced(items)
-                        }
-                    }
-                    .buttonStyle(MonochromeButtonStyle(isSelected: false))
-
-                    Button("Sign Out") {
-                        controller.signOutAndClearSession()
-                    }
-                    .buttonStyle(MonochromeButtonStyle(isSelected: false))
-                }
-
-                HStack {
-                    Text(controller.isLoading ? "Loading: \(controller.currentURLString)" : controller.statusMessage)
-                        .font(.system(size: 12, weight: .semibold))
+                // Step 1: Open in Default Web Browser (Passkey-Compatible)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Step 1 — Sign In via Your Default Web Browser (Passkey Supported)")
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(palette.foreground)
-                        .lineLimit(1)
-                    Spacer()
-                }
-            }
-            .padding(12)
-            .background(palette.background)
-            .overlay(Rectangle().frame(height: 2).foregroundStyle(palette.foreground), alignment: .bottom)
+                    Text("Click either button below to open Google Notebook in your Mac's default web browser (Chrome or Safari), where Passkeys and 2-Step Verification work natively.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.foreground)
+                    HStack(spacing: 10) {
+                        Button("notebook.google.com") {
+                            openInDefaultBrowser("https://notebook.google.com/", label: "notebook.google.com")
+                        }
+                        .buttonStyle(MonochromeButtonStyle(isSelected: activeSite == "notebook.google.com"))
 
-            WebViewHost(webView: controller.webView)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        Button("notebooklm.google.com") {
+                            openInDefaultBrowser("https://notebooklm.google.com/", label: "notebooklm.google.com")
+                        }
+                        .buttonStyle(MonochromeButtonStyle(isSelected: activeSite == "notebooklm.google.com"))
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.foreground, lineWidth: 2))
+
+                // Step 2: Authorize & Sync Locally over 127.0.0.1
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Step 2 — Send Signed-In Notebooks to Foliocask (100% Local 127.0.0.1)")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(palette.foreground)
+                    Text("Once signed in on your browser, click Copy Local Sync Script below and run it in your browser's DevTools Console (or bookmarklet) to push all visible notebooks directly into Foliocask at \(loopbackBaseURL) with a one-time session token.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.foreground)
+                    HStack(spacing: 10) {
+                        Button(copiedScript ? "Copied Local Sync Script" : "Copy Local Sync Script") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(buildBrowserSyncSnippet(), forType: .string)
+                            copiedScript = true
+                            statusMessage = "Copied 127.0.0.1 sync script to clipboard. Paste into your browser Console on NotebookLM to sync."
+                        }
+                        .buttonStyle(MonochromeButtonStyle(isSelected: copiedScript))
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.foreground, lineWidth: 2))
+
+                // Step 3: Direct Paste Fallback (URLs or JSON)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Or Paste Notebook URLs / JSON Directly")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(palette.foreground)
+                    MonochromeTextField("Paste NotebookLM URLs (one per line) or JSON...", text: $pastedInput, padding: 9)
+                    Button("Import Pasted Notebooks") {
+                        importPasted()
+                    }
+                    .buttonStyle(MonochromeButtonStyle(isSelected: false))
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.foreground, lineWidth: 2))
+
+                Text(statusMessage)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.foreground)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.foreground, lineWidth: 2))
+            }
+            .padding(20)
         }
         .background(palette.background)
-        .frame(minWidth: 880, minHeight: 620)
+        .frame(minWidth: 680, minHeight: 500)
     }
 }
