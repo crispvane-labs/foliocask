@@ -4,21 +4,55 @@ import WebKit
 import FoliocaskCore
 
 @MainActor
-public final class GoogleNotebookWebController: NSObject, ObservableObject, WKNavigationDelegate {
+public final class GoogleNotebookWebController: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     @Published public var currentURLString: String = "https://notebook.google.com/"
     @Published public var isLoading: Bool = false
-    @Published public var statusMessage: String = "Sign in to your Google account below, then click Sync Visible Notebooks."
+    @Published public var statusMessage: String = "Sign in with Password / 2FA (click 'Try another way' if Passkey appears — macOS WebView cannot use Passkeys), then click Sync Visible Notebooks."
 
     public let webView: WKWebView
 
     public override init() {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = true
+
+        // macOS WKWebView cannot complete cross-domain Google Passkey / WebAuthn prompts.
+        // Report platform/conditional Passkey authenticators as unavailable so Google Sign-In
+        // cleanly offers Password + 2-Step Verification instead of failing on Passkey.
+        let passkeyFallbackScript = WKUserScript(
+            source: """
+            (() => {
+              if (typeof window.PublicKeyCredential !== 'undefined') {
+                try {
+                  window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(false);
+                  window.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
+                } catch (_) {}
+              }
+            })();
+            """,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false
+        )
+        config.userContentController.addUserScript(passkeyFallbackScript)
+
         self.webView = WKWebView(frame: .zero, configuration: config)
         super.init()
         self.webView.navigationDelegate = self
+        self.webView.uiDelegate = self
         self.webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         load(urlString: "https://notebook.google.com/")
+    }
+
+    public func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
+            webView.load(URLRequest(url: url))
+        }
+        return nil
     }
 
     public func load(urlString: String) {
