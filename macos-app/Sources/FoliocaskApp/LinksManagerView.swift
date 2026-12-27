@@ -54,12 +54,7 @@ public struct LinksManagerView: View {
             .padding(.bottom, 8)
             .overlay(Rectangle().frame(height: 2).foregroundStyle(palette.foreground), alignment: .bottom)
 
-            TextField("Filter local links by title, visibility, or status...", text: $filterText)
-                .textFieldStyle(.plain)
-                .padding(8)
-                .foregroundStyle(palette.foreground)
-                .background(palette.background)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.foreground, lineWidth: 2))
+            MonochromeTextField("Filter local links by title, visibility, or status...", text: $filterText, padding: 8)
 
             if !statusMessage.isEmpty {
                 Text(statusMessage)

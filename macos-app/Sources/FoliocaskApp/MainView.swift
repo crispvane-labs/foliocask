@@ -176,12 +176,7 @@ public struct MainView: View {
 
             // MIT Boolean Search Box
             HStack(spacing: 8) {
-                TextField("Boolean search (AND, OR, NOT, -term, \"phrase\", *, ?, #, NEAR/3, title:)...", text: $viewModel.query)
-                    .textFieldStyle(.plain)
-                    .padding(9)
-                    .foregroundStyle(palette.foreground)
-                    .background(palette.background)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.foreground, lineWidth: 2))
+                MonochromeTextField("Boolean search (AND, OR, NOT, -term, \"phrase\", *, ?, #, NEAR/3, title:)...", text: $viewModel.query)
 
                 if !viewModel.query.isEmpty {
                     Button("Clear") { viewModel.query = "" }
@@ -321,21 +316,11 @@ public struct MainView: View {
                 Text("Add Local Notebook")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(palette.foreground)
-                TextField("Notebook Title", text: $draftTitle)
-                    .textFieldStyle(.plain).padding(8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.foreground, lineWidth: 2))
-                TextField("Notebook or Source URL (optional)", text: $draftUrl)
-                    .textFieldStyle(.plain).padding(8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.foreground, lineWidth: 2))
-                TextField("Short Summary", text: $draftSummary)
-                    .textFieldStyle(.plain).padding(8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.foreground, lineWidth: 2))
-                TextField("Notes / Key Excerpts", text: $draftNote)
-                    .textFieldStyle(.plain).padding(8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.foreground, lineWidth: 2))
-                TextField("Tags (comma-separated, e.g. ai, research)", text: $draftTags)
-                    .textFieldStyle(.plain).padding(8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.foreground, lineWidth: 2))
+                MonochromeTextField("Notebook Title", text: $draftTitle, padding: 8)
+                MonochromeTextField("Notebook or Source URL (optional)", text: $draftUrl, padding: 8)
+                MonochromeTextField("Short Summary", text: $draftSummary, padding: 8)
+                MonochromeTextField("Notes / Key Excerpts", text: $draftNote, padding: 8)
+                MonochromeTextField("Tags (comma-separated, e.g. ai, research)", text: $draftTags, padding: 8)
                 HStack {
                     Spacer()
                     Button("Cancel") { showAddSheet = false }

@@ -153,15 +153,10 @@ public struct SettingsView: View {
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(palette.foreground)
                                         .frame(width: 200, alignment: .leading)
-                                    TextField("Unassigned", text: Binding(
+                                    MonochromeTextField("Unassigned", text: Binding(
                                         get: { draftCombos[action] ?? "" },
                                         set: { draftCombos[action] = $0 }
-                                    ))
-                                    .textFieldStyle(.plain)
-                                    .padding(6)
-                                    .foregroundStyle(palette.foreground)
-                                    .background(palette.background)
-                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.foreground, lineWidth: 1.5))
+                                    ), padding: 6, cornerRadius: 6, borderWidth: 1.5)
 
                                     Button("Save") {
                                         prefs.shortcutMapping.setBinding(draftCombos[action], for: action)

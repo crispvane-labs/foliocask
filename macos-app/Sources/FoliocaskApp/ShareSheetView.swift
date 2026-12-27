@@ -102,12 +102,7 @@ public struct ShareSheetView: View {
                     Text("Bundle Title")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(palette.foreground)
-                    TextField("Bundle Title", text: $bundleTitle)
-                        .textFieldStyle(.plain)
-                        .padding(8)
-                        .foregroundStyle(palette.foreground)
-                        .background(palette.background)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.foreground, lineWidth: 2))
+                    MonochromeTextField("Bundle Title", text: $bundleTitle, padding: 8)
                 }
 
                 // Local Pre-Share PII/Secret Scan
@@ -179,12 +174,7 @@ public struct ShareSheetView: View {
                         Text("Optional Max-Read Cap (blank = Unlimited)")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(palette.foreground)
-                        TextField("e.g. 5", text: $maxReadsText)
-                            .textFieldStyle(.plain)
-                            .padding(8)
-                            .foregroundStyle(palette.foreground)
-                            .background(palette.background)
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.foreground, lineWidth: 2))
+                        MonochromeTextField("e.g. 5", text: $maxReadsText, padding: 8)
 
                         Button("Optional E2EE Passphrase Mode (AES-256-GCM)") {
                             e2eeEnabled.toggle()
@@ -192,12 +182,7 @@ public struct ShareSheetView: View {
                         .buttonStyle(MonochromeButtonStyle(isSelected: e2eeEnabled))
 
                         if e2eeEnabled {
-                            SecureField("Passphrase (min 8 chars)", text: $passphrase)
-                                .textFieldStyle(.plain)
-                                .padding(8)
-                                .foregroundStyle(palette.foreground)
-                                .background(palette.background)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.foreground, lineWidth: 2))
+                            MonochromeSecureField("Passphrase (min 8 chars)", text: $passphrase)
                         }
                     }
                     .padding(12)

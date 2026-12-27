@@ -21,12 +21,7 @@ public struct HelpView: View {
                 .foregroundStyle(palette.foreground)
 
             // Search Help fixed at top
-            TextField("Search Help...", text: $searchQuery)
-                .textFieldStyle(.plain)
-                .padding(8)
-                .foregroundStyle(palette.foreground)
-                .background(palette.background)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.foreground, lineWidth: 2))
+            MonochromeTextField("Search Help...", text: $searchQuery, padding: 8)
 
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
