@@ -54,21 +54,25 @@ struct AboutFoliocaskView: View {
 
     var body: some View {
         let palette = MonochromePalette(colorScheme: colorScheme)
-        VStack(spacing: 12) {
-            Text("Foliocask")
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(palette.foreground)
-            Text("Version 0.1.0 (100% Offline macOS Edition)")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(palette.foreground)
-            Text("Private, own-use Matryoshka notebook bundler with local 127.0.0.1 loopback server and offline .md/.html export. Zero cloud servers, zero accounts, zero telemetry.")
-                .multilineTextAlignment(.center)
-                .font(.system(size: 12))
-                .foregroundStyle(palette.foreground)
+        ScrollView {
+            VStack(spacing: 14) {
+                Text("Foliocask")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(palette.foreground)
+                Text("Version 0.1.0 (100% Offline macOS Edition)")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(palette.foreground)
+                Text("Private, own-use Matryoshka notebook bundler with a built-in 127.0.0.1 loopback server and offline .md / .html export. Zero cloud servers, zero user accounts, and zero telemetry.")
+                    .multilineTextAlignment(.center)
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.foreground)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(28)
+            .frame(maxWidth: .infinity)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.background)
+        .frame(minWidth: 520, maxWidth: .infinity, minHeight: 300, maxHeight: .infinity)
     }
 }
 
@@ -518,21 +522,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     }
 
     @objc private func openAboutWindow() {
+        let defaultSize = NSSize(width: 560, height: 320)
+        let minSize = NSSize(width: 520, height: 300)
+
         if let existing = aboutWindow {
+            existing.minSize = minSize
+            if existing.frame.width < minSize.width || existing.frame.height < minSize.height {
+                existing.setFrame(NSRect(origin: existing.frame.origin, size: defaultSize), display: true)
+            }
             existing.makeKeyAndOrderFront(nil)
             return
         }
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 220),
-            styleMask: [.titled, .closable],
+            contentRect: NSRect(origin: .zero, size: defaultSize),
+            styleMask: [.titled, .closable, .resizable],
             backing: .buffered,
             defer: false
         )
         win.title = "About Foliocask"
+        win.minSize = minSize
         win.isReleasedWhenClosed = false
         win.contentViewController = NSHostingController(rootView: AboutFoliocaskView())
-        win.center()
+        windowPersistence.restore(window: win, windowID: "about", defaultSize: defaultSize, minSize: minSize)
         aboutWindow = win
         win.makeKeyAndOrderFront(nil)
     }
