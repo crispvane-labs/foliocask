@@ -7,6 +7,7 @@ public final class WindowPersistenceManager: NSObject, NSWindowDelegate {
     private let defaults: UserDefaults
     private let storageKey = "foliocask.savedWindowLayouts.v1"
     private var layouts: [String: SavedWindowLayout] = [:]
+    public var onWindowClosed: ((String) -> Void)?
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -43,14 +44,21 @@ public final class WindowPersistenceManager: NSObject, NSWindowDelegate {
         }
     }
 
-    public func restore(window: NSWindow, windowID: String, defaultSize: NSSize) {
+    public func restore(
+        window: NSWindow,
+        windowID: String,
+        defaultSize: NSSize,
+        minSize: NSSize = NSSize(width: 360, height: 280)
+    ) {
         window.identifier = NSUserInterfaceItemIdentifier(windowID)
         window.delegate = self
 
         if let saved = layouts[windowID] {
             let resolved = WindowFrameMath.resolveRestoredFrame(
                 saved: saved,
-                activeDisplays: activeDisplays()
+                activeDisplays: activeDisplays(),
+                minWidth: Double(minSize.width),
+                minHeight: Double(minSize.height)
             )
             window.setFrame(
                 NSRect(x: resolved.x, y: resolved.y, width: resolved.width, height: resolved.height),
@@ -90,6 +98,9 @@ public final class WindowPersistenceManager: NSObject, NSWindowDelegate {
     public func windowWillClose(_ notification: Notification) {
         if let win = notification.object as? NSWindow {
             record(window: win)
+            if let id = win.identifier?.rawValue {
+                onWindowClosed?(id)
+            }
         }
     }
 }

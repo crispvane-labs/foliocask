@@ -115,8 +115,8 @@ public final class LibraryViewModel: ObservableObject {
 public struct MainView: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject public var viewModel: LibraryViewModel
+    @ObservedObject public var uiState: AppUIState
     public let onToggleSettings: () -> Void
-    public let isSettingsVisible: Bool
     public let onOpenGoogleLogin: () -> Void
     public let onOpenLinksManager: () -> Void
     public let onOpenShare: ([NotebookItem]) -> Void
@@ -131,15 +131,15 @@ public struct MainView: View {
 
     public init(
         viewModel: LibraryViewModel,
+        uiState: AppUIState,
         onToggleSettings: @escaping () -> Void,
-        isSettingsVisible: Bool,
         onOpenGoogleLogin: @escaping () -> Void,
         onOpenLinksManager: @escaping () -> Void,
         onOpenShare: @escaping ([NotebookItem]) -> Void
     ) {
         self.viewModel = viewModel
+        self.uiState = uiState
         self.onToggleSettings = onToggleSettings
-        self.isSettingsVisible = isSettingsVisible
         self.onOpenGoogleLogin = onOpenGoogleLogin
         self.onOpenLinksManager = onOpenLinksManager
         self.onOpenShare = onOpenShare
@@ -172,7 +172,7 @@ public struct MainView: View {
                 Button("Links") { onOpenLinksManager() }
                     .buttonStyle(MonochromeButtonStyle(isSelected: false))
                 Button("Settings") { onToggleSettings() }
-                    .buttonStyle(MonochromeButtonStyle(isSelected: isSettingsVisible))
+                    .buttonStyle(MonochromeButtonStyle(isSelected: uiState.isSettingsVisible))
                 Button("Share (\(sel.totalSelectedCount))") {
                     let chosen = viewModel.selectedNotebooks()
                     if chosen.isEmpty {
@@ -322,7 +322,7 @@ public struct MainView: View {
         }
         .padding(18)
         .background(palette.background)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 920, maxWidth: .infinity, minHeight: 640, maxHeight: .infinity)
         .sheet(isPresented: $showAddSheet) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Add Local Notebook")

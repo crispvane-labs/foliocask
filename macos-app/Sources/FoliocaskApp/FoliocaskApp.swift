@@ -73,8 +73,15 @@ struct AboutFoliocaskView: View {
 }
 
 @MainActor
+public final class AppUIState: ObservableObject {
+    @Published public var isSettingsVisible: Bool = false
+    public init() {}
+}
+
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     private let prefs = AppPreferences()
+    private let uiState = AppUIState()
     private let windowPersistence = WindowPersistenceManager()
     private let libraryVM = LibraryViewModel()
     private let linkStore = LocalLinkStore()
@@ -93,6 +100,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         prefs.applyAppearance()
+        windowPersistence.onWindowClosed = { [weak self] windowID in
+            if windowID == "settings" {
+                self?.uiState.isSettingsVisible = false
+            }
+        }
         loopbackServer.onNotebooksSynced = { [weak self] synced in
             Task { @MainActor in
                 self?.libraryVM.mergeSyncedNotebooks(synced)
@@ -221,23 +233,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     }
 
     // MARK: - Window Management
-    private func refreshMainRootView() {
-        guard let mainWindow else { return }
-        let isSettingsVisible = settingsWindow?.isVisible ?? false
-        mainWindow.contentViewController = NSHostingController(
-            rootView: MainView(
-                viewModel: libraryVM,
-                onToggleSettings: { [weak self] in self?.toggleSettingsWindow() },
-                isSettingsVisible: isSettingsVisible,
-                onOpenGoogleLogin: { [weak self] in self?.openGoogleLoginWindow() },
-                onOpenLinksManager: { [weak self] in self?.openLinksManagerWindow() },
-                onOpenShare: { [weak self] selected in
-                    self?.openShareWindow(notebooks: selected)
-                }
-            )
-        )
-    }
-
     @objc private func openGoogleLoginWindow() {
         let view = GoogleNotebookLoginView(
             loopbackBaseURL: loopbackServer.baseURL,
@@ -331,13 +326,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             return
         }
 
+        let defaultMainSize = NSSize(width: 960, height: 680)
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 920, height: 640),
+            contentRect: NSRect(origin: .zero, size: defaultMainSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         win.title = "Foliocask"
+        win.minSize = NSSize(width: 920, height: 640)
         win.isReleasedWhenClosed = false
 
         let toolbar = NSToolbar(identifier: "FoliocaskMainToolbar")
@@ -345,9 +342,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         toolbar.displayMode = .iconOnly
         win.toolbar = toolbar
 
+        win.contentViewController = NSHostingController(
+            rootView: MainView(
+                viewModel: libraryVM,
+                uiState: uiState,
+                onToggleSettings: { [weak self] in self?.toggleSettingsWindow() },
+                onOpenGoogleLogin: { [weak self] in self?.openGoogleLoginWindow() },
+                onOpenLinksManager: { [weak self] in self?.openLinksManagerWindow() },
+                onOpenShare: { [weak self] selected in
+                    self?.openShareWindow(notebooks: selected)
+                }
+            )
+        )
         mainWindow = win
-        refreshMainRootView()
-        windowPersistence.restore(window: win, windowID: "main", defaultSize: NSSize(width: 920, height: 640))
+        windowPersistence.restore(window: win, windowID: "main", defaultSize: defaultMainSize, minSize: NSSize(width: 920, height: 640))
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -355,12 +363,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     @objc private func openSettingsWindow() {
         if let existing = settingsWindow {
             existing.makeKeyAndOrderFront(nil)
-            refreshMainRootView()
+            uiState.isSettingsVisible = true
             return
         }
 
         // First-open Settings window dimensions must match the exact width & height of main window
-        let mainSize = mainWindow?.frame.size ?? NSSize(width: 920, height: 640)
+        let mainSize = mainWindow?.frame.size ?? NSSize(width: 960, height: 680)
         let win = NSWindow(
             contentRect: NSRect(origin: .zero, size: mainSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -368,11 +376,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             defer: false
         )
         win.title = "Foliocask — Settings"
+        win.minSize = NSSize(width: 720, height: 520)
         win.isReleasedWhenClosed = false
         win.contentViewController = NSHostingController(rootView: SettingsView(prefs: prefs))
 
         if windowPersistence.hasSavedLayout(for: "settings") {
-            windowPersistence.restore(window: win, windowID: "settings", defaultSize: mainSize)
+            windowPersistence.restore(window: win, windowID: "settings", defaultSize: mainSize, minSize: NSSize(width: 720, height: 520))
         } else {
             win.identifier = NSUserInterfaceItemIdentifier("settings")
             win.delegate = windowPersistence
@@ -382,14 +391,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
 
         settingsWindow = win
         win.makeKeyAndOrderFront(nil)
-        refreshMainRootView()
+        uiState.isSettingsVisible = true
     }
 
     @objc private func toggleSettingsWindow() {
         if let existing = settingsWindow, existing.isVisible {
             windowPersistence.record(window: existing)
             existing.orderOut(nil)
-            refreshMainRootView()
+            uiState.isSettingsVisible = false
         } else {
             openSettingsWindow()
         }
