@@ -12,7 +12,7 @@ public struct GoogleNotebookLoginView: View {
     public let syncToken: String
     public let onSynced: ([NotebookItem]) -> Void
 
-    @State private var activeSite: String = "notebook.google.com"
+    @State private var activeSite: String? = nil
     @State private var copiedScript: Bool = false
     @State private var pastedInput: String = ""
     @State private var statusMessage: String = "Click notebook.google.com or notebooklm.google.com to sign in with your default browser (Passkeys supported natively)."
