@@ -100,4 +100,28 @@ final class FeatureM4Tests: XCTestCase {
         )
         XCTAssertEqual(store.resolveForHTTP(method: "GET", rawTarget: expired.sharePath).statusCode, 410)
     }
+
+    func testExportLinksMarkdownIncludesAllLinksAndHandlesEmptyList() {
+        let (store, dir) = makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let emptyMd = store.exportLinksMarkdown(baseURL: "http://127.0.0.1:48291")
+        XCTAssertTrue(emptyMd.contains("# Foliocask Local Links Export"))
+        XCTAssertTrue(emptyMd.contains("No local links created yet"))
+
+        let pub = store.createLink(
+            title: "AI Synthesis",
+            visibility: "public",
+            e2ee: false,
+            notebookCount: 3,
+            expiresAt: nil,
+            maxReads: nil,
+            markdown: "# AI",
+            bundleJSON: "{}"
+        )
+        let md = store.exportLinksMarkdown(baseURL: "http://127.0.0.1:48291")
+        XCTAssertTrue(md.contains("AI Synthesis"))
+        XCTAssertTrue(md.contains("http://127.0.0.1:48291/s/\(pub.link.id)"))
+        XCTAssertTrue(md.contains("Never"))
+    }
 }

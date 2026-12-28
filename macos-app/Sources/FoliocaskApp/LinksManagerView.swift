@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import FoliocaskCore
 
 public struct LinksManagerView: View {
@@ -10,6 +11,7 @@ public struct LinksManagerView: View {
     @State private var links: [LocalBundleLink] = []
     @State private var filterText: String = ""
     @State private var statusMessage: String = ""
+    @State private var exportedSuccess: Bool = false
 
     public init(linkStore: LocalLinkStore, loopbackBaseURL: String) {
         self.linkStore = linkStore
@@ -18,6 +20,23 @@ public struct LinksManagerView: View {
 
     private func reload() {
         links = linkStore.listLinks()
+    }
+
+    private func exportLinksAsMarkdown() {
+        let md = linkStore.exportLinksMarkdown(baseURL: loopbackBaseURL)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        panel.nameFieldStringValue = "foliocask-links.md"
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try md.write(to: url, atomically: true, encoding: .utf8)
+                exportedSuccess = true
+                statusMessage = "Exported \(links.count) link(s) as Markdown note: \(url.lastPathComponent)"
+            } catch {
+                exportedSuccess = false
+                statusMessage = "Export failed: \(error.localizedDescription)"
+            }
+        }
     }
 
     public var body: some View {
@@ -41,6 +60,11 @@ public struct LinksManagerView: View {
                         .foregroundStyle(palette.foreground)
                 }
                 Spacer()
+                Button("Export Links") {
+                    exportLinksAsMarkdown()
+                }
+                .buttonStyle(MonochromeButtonStyle(isSelected: exportedSuccess))
+
                 Button("Open /manage in Browser") {
                     if let u = URL(string: "\(loopbackBaseURL)/manage") {
                         NSWorkspace.shared.open(u)

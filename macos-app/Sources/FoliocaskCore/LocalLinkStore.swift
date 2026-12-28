@@ -94,6 +94,47 @@ public final class LocalLinkStore: @unchecked Sendable {
         return links
     }
 
+    /// Export all local links as a clean standalone Markdown note.
+    public func exportLinksMarkdown(baseURL: String, now: Date = Date()) -> String {
+        let snapshot = listLinks()
+        let exportedAt = ISO8601DateFormatter().string(from: now)
+        var lines: [String] = [
+            "# Foliocask Local Links Export",
+            "",
+            "- **Exported At:** \(exportedAt)",
+            "- **Local Loopback Server:** `\(baseURL)`",
+            "- **Total Links:** \(snapshot.count)",
+            ""
+        ]
+
+        if snapshot.isEmpty {
+            lines.append("_No local links created yet._")
+            return lines.joined(separator: "\n") + "\n"
+        }
+
+        lines.append("| Title | Visibility | Status | URL / Access | Notebooks | Reads | Expires |")
+        lines.append("| :--- | :--- | :--- | :--- | :---: | :---: | :--- |")
+
+        for item in snapshot {
+            let safeTitle = item.title.replacingOccurrences(of: "|", with: "\\|")
+            let vis = item.visibility.uppercased() + (item.e2ee ? " + E2EE" : "")
+            let status = item.status(now: now)
+            let urlCell: String
+            if status != "active" {
+                urlCell = "_\(status)_"
+            } else if item.visibility == "public" {
+                urlCell = "\(baseURL)/s/\(item.id)"
+            } else {
+                urlCell = "`/p/<private-token>` (hashed locally)"
+            }
+            let reads = item.maxReads.map { "\(item.readCount) / \($0)" } ?? "\(item.readCount)"
+            let exp = item.expiresAt ?? "Never"
+            lines.append("| \(safeTitle) | \(vis) | \(status) | \(urlCell) | \(item.notebookCount) | \(reads) | \(exp) |")
+        }
+
+        return lines.joined(separator: "\n") + "\n"
+    }
+
     @discardableResult
     public func createLink(
         title: String,
