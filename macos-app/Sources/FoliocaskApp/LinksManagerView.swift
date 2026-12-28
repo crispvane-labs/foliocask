@@ -30,7 +30,7 @@ public struct LinksManagerView: View {
         let md = linkStore.exportLinksMarkdown(baseURL: loopbackBaseURL)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
-        panel.nameFieldStringValue = "foliocask-links.md"
+        panel.nameFieldStringValue = LocalLinkStore.exportLinksFilename()
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try md.write(to: url, atomically: true, encoding: .utf8)

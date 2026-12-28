@@ -134,6 +134,40 @@ public final class LocalLinkStore: @unchecked Sendable {
         return lines.joined(separator: "\n") + "\n"
     }
 
+    /// Generates a filesystem-safe Markdown export filename with local date, timestamp, and city timezone.
+    /// Example: `foliocask-links-2026-12-29_08-56-14_Sydney-AEDT.md`
+    public static func exportLinksFilename(date: Date = Date(), timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        let dateTime = formatter.string(from: date)
+
+        let rawCity = timeZone.identifier.split(separator: "/").last.map(String.init) ?? timeZone.identifier
+        let sanitize: (String) -> String = { raw in
+            raw.replacingOccurrences(of: "_", with: "-")
+                .replacingOccurrences(of: " ", with: "-")
+                .replacingOccurrences(of: ":", with: "-")
+                .replacingOccurrences(of: "/", with: "-")
+                .filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "+" }
+        }
+        let city = sanitize(rawCity)
+        let abbr = sanitize(timeZone.abbreviation(for: date) ?? "")
+
+        let tzPart: String
+        if !city.isEmpty && !abbr.isEmpty && city.lowercased() != abbr.lowercased() {
+            tzPart = "\(city)-\(abbr)"
+        } else if !city.isEmpty {
+            tzPart = city
+        } else if !abbr.isEmpty {
+            tzPart = abbr
+        } else {
+            tzPart = "UTC"
+        }
+
+        return "foliocask-links-\(dateTime)_\(tzPart).md"
+    }
+
     @discardableResult
     public func createLink(
         title: String,
