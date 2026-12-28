@@ -294,6 +294,6 @@ public struct ShareSheetView: View {
             .padding(20)
         }
         .background(palette.background)
-        .frame(minWidth: 620, minHeight: 540)
+        .frame(minWidth: 700, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
     }
 }

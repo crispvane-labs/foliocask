@@ -175,6 +175,6 @@ public struct GoogleNotebookLoginView: View {
             .padding(20)
         }
         .background(palette.background)
-        .frame(minWidth: 680, minHeight: 500)
+        .frame(minWidth: 740, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
     }
 }

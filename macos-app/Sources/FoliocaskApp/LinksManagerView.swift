@@ -169,7 +169,7 @@ public struct LinksManagerView: View {
         }
         .padding(20)
         .background(palette.background)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 880, maxWidth: .infinity, minHeight: 580, maxHeight: .infinity)
         .onAppear { reload() }
     }
 }

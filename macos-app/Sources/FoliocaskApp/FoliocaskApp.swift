@@ -234,29 +234,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
 
     // MARK: - Window Management
     @objc private func openGoogleLoginWindow() {
+        let baseURL = loopbackServer.baseURL
         let view = GoogleNotebookLoginView(
-            loopbackBaseURL: loopbackServer.baseURL,
+            loopbackBaseURL: baseURL,
             syncToken: loopbackServer.syncToken
         ) { [weak self] synced in
             self?.libraryVM.mergeSyncedNotebooks(synced)
         }
 
+        let defaultSize = NSSize(width: 820, height: 620)
+        let minSize = NSSize(width: 740, height: 560)
+
         if let existing = googleLoginWindow {
+            let savedFrame = existing.frame
+            existing.minSize = minSize
             existing.contentViewController = NSHostingController(rootView: view)
+            let safeW = max(savedFrame.width, minSize.width)
+            let safeH = max(savedFrame.height, minSize.height)
+            existing.setFrame(NSRect(x: savedFrame.origin.x, y: savedFrame.origin.y, width: safeW, height: safeH), display: true)
             existing.makeKeyAndOrderFront(nil)
             return
         }
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 720, height: 540),
+            contentRect: NSRect(origin: .zero, size: defaultSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         win.title = "Foliocask — Google Notebook Browser Sign-In & Sync"
+        win.minSize = minSize
         win.isReleasedWhenClosed = false
         win.contentViewController = NSHostingController(rootView: view)
-        windowPersistence.restore(window: win, windowID: "googleLogin", defaultSize: NSSize(width: 720, height: 540))
+        windowPersistence.restore(window: win, windowID: "googleLogin", defaultSize: defaultSize, minSize: minSize)
         googleLoginWindow = win
         win.makeKeyAndOrderFront(nil)
     }
@@ -271,22 +281,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             onOpenLinksManager: { [weak self] in self?.openLinksManagerWindow() }
         )
 
+        let defaultSize = NSSize(width: 760, height: 660)
+        let minSize = NSSize(width: 700, height: 600)
+
         if let existing = shareWindow {
+            let savedFrame = existing.frame
+            existing.minSize = minSize
             existing.contentViewController = NSHostingController(rootView: view)
+            let safeW = max(savedFrame.width, minSize.width)
+            let safeH = max(savedFrame.height, minSize.height)
+            existing.setFrame(NSRect(x: savedFrame.origin.x, y: savedFrame.origin.y, width: safeW, height: safeH), display: true)
             existing.makeKeyAndOrderFront(nil)
             return
         }
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 660, height: 580),
+            contentRect: NSRect(origin: .zero, size: defaultSize),
             styleMask: [.titled, .closable, .resizable],
             backing: .buffered,
             defer: false
         )
         win.title = "Foliocask — Share Offline Bundle"
+        win.minSize = minSize
         win.isReleasedWhenClosed = false
         win.contentViewController = NSHostingController(rootView: view)
-        windowPersistence.restore(window: win, windowID: "share", defaultSize: NSSize(width: 660, height: 580))
+        windowPersistence.restore(window: win, windowID: "share", defaultSize: defaultSize, minSize: minSize)
         shareWindow = win
         win.makeKeyAndOrderFront(nil)
     }
@@ -295,22 +314,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         let baseURL = loopbackServer.baseURL
         let view = LinksManagerView(linkStore: linkStore, loopbackBaseURL: baseURL)
 
+        let defaultSize = NSSize(width: 960, height: 640)
+        let minSize = NSSize(width: 880, height: 580)
+
         if let existing = linksManagerWindow {
+            let savedFrame = existing.frame
+            existing.minSize = minSize
             existing.contentViewController = NSHostingController(rootView: view)
+            let safeW = max(savedFrame.width, minSize.width)
+            let safeH = max(savedFrame.height, minSize.height)
+            existing.setFrame(NSRect(x: savedFrame.origin.x, y: savedFrame.origin.y, width: safeW, height: safeH), display: true)
             existing.makeKeyAndOrderFront(nil)
             return
         }
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 780, height: 540),
+            contentRect: NSRect(origin: .zero, size: defaultSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         win.title = "Foliocask — Local Links Manager (127.0.0.1)"
+        win.minSize = minSize
         win.isReleasedWhenClosed = false
         win.contentViewController = NSHostingController(rootView: view)
-        windowPersistence.restore(window: win, windowID: "linksManager", defaultSize: NSSize(width: 780, height: 540))
+        windowPersistence.restore(window: win, windowID: "linksManager", defaultSize: defaultSize, minSize: minSize)
         linksManagerWindow = win
         win.makeKeyAndOrderFront(nil)
     }
@@ -326,7 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             return
         }
 
-        let defaultMainSize = NSSize(width: 960, height: 680)
+        let defaultMainSize = NSSize(width: 1040, height: 700)
         let win = NSWindow(
             contentRect: NSRect(origin: .zero, size: defaultMainSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -334,7 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             defer: false
         )
         win.title = "Foliocask"
-        win.minSize = NSSize(width: 920, height: 640)
+        win.minSize = NSSize(width: 940, height: 640)
         win.isReleasedWhenClosed = false
 
         let toolbar = NSToolbar(identifier: "FoliocaskMainToolbar")
@@ -420,22 +448,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             set: { [weak self] newVal in self?.selectedHelpTopicID = newVal }
         )
 
+        let defaultHelpSize = NSSize(width: 760, height: 560)
+        let minHelpSize = NSSize(width: 660, height: 480)
+
         if let existing = helpWindow {
+            let savedFrame = existing.frame
+            existing.minSize = minHelpSize
             existing.contentViewController = NSHostingController(rootView: HelpView(selectedTopicID: binding))
+            let safeW = max(savedFrame.width, minHelpSize.width)
+            let safeH = max(savedFrame.height, minHelpSize.height)
+            existing.setFrame(NSRect(x: savedFrame.origin.x, y: savedFrame.origin.y, width: safeW, height: safeH), display: true)
             existing.makeKeyAndOrderFront(nil)
             return
         }
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 720, height: 500),
+            contentRect: NSRect(origin: .zero, size: defaultHelpSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         win.title = "Foliocask — Help"
+        win.minSize = minHelpSize
         win.isReleasedWhenClosed = false
         win.contentViewController = NSHostingController(rootView: HelpView(selectedTopicID: binding))
-        windowPersistence.restore(window: win, windowID: "help", defaultSize: NSSize(width: 720, height: 500))
+        windowPersistence.restore(window: win, windowID: "help", defaultSize: defaultHelpSize, minSize: minHelpSize)
         helpWindow = win
         win.makeKeyAndOrderFront(nil)
     }
