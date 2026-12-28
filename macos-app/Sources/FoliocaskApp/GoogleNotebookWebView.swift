@@ -13,7 +13,8 @@ public struct GoogleNotebookLoginView: View {
     public let onSynced: ([NotebookItem]) -> Void
 
     @State private var activeSite: String? = nil
-    @State private var copiedScript: Bool = false
+    @State private var isPushing: Bool = false
+    @State private var pushedSuccess: Bool = false
     @State private var pastedInput: String = ""
     @State private var statusMessage: String = "Click notebook.google.com or notebooklm.google.com to sign in with your default browser (Passkeys supported natively)."
 
@@ -35,32 +36,26 @@ public struct GoogleNotebookLoginView: View {
         }
     }
 
-    private func buildBrowserSyncSnippet() -> String {
-        let endpoint = "\(loopbackBaseURL)/api/local-sync?token=\(syncToken)"
-        return """
-        (() => {
-          const selectors = ['[data-notebook-id]','project-button','a[href*="/notebook/"]','tr[role="row"]','[role="listitem"]','mat-card'];
-          const matched = new Set(); const out = [];
-          for (const sel of selectors) {
-            for (const el of document.querySelectorAll(sel)) {
-              let nested = false;
-              for (const ex of matched) { if (ex.contains(el) || el.contains(ex)) { nested = true; break; } }
-              if (nested) continue;
-              const link = el.matches('a[href]') ? el : el.querySelector('a[href*="/notebook/"], a[href]');
-              const href = link ? (link.href || link.getAttribute('href') || '') : '';
-              const h = el.querySelector('h1,h2,h3,h4,[role="heading"],.project-button-title,.title');
-              const title = ((h ? h.textContent : el.textContent) || '').replace(/\\s+/g, ' ').trim();
-              if (!title || title.length < 2) continue;
-              if (!href && !el.hasAttribute('data-notebook-id') && el.tagName.toLowerCase() !== 'project-button') continue;
-              matched.add(el);
-              out.push({ id: el.getAttribute('data-notebook-id') || null, title: title.slice(0,180), url: href || location.href, summary: (el.getAttribute('aria-label') || '').trim() });
+    private func pushVisibleNotebooks() {
+        isPushing = true
+        pushedSuccess = false
+        statusMessage = "Reading visible notebooks from your open Google Notebook browser tab..."
+
+        Task.detached(priority: .userInitiated) {
+            let result = BrowserNotebookBridge.pullVisibleNotebooks()
+            await MainActor.run {
+                isPushing = false
+                switch result {
+                case .success(let items):
+                    onSynced(items)
+                    pushedSuccess = true
+                    statusMessage = "Pushed \(items.count) visible notebook(s) into Foliocask!"
+                case .failure(let err):
+                    pushedSuccess = false
+                    statusMessage = err.localizedDescription
+                }
             }
-          }
-          fetch('\(endpoint)', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) })
-            .then(r => r.json()).then(d => alert('Foliocask synced ' + (d.synced || 0) + ' notebook(s) to macOS app!'))
-            .catch(e => alert('Foliocask sync failed: ' + e.message));
-        })();
-        """
+        }
     }
 
     private func importPasted() {
@@ -135,22 +130,20 @@ public struct GoogleNotebookLoginView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.foreground, lineWidth: 2))
 
-                // Step 2: Authorize & Sync Locally over 127.0.0.1
+                // Step 2: Single-Click Automated Push into Foliocask
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Step 2 — Send Signed-In Notebooks to Foliocask (100% Local 127.0.0.1)")
+                    Text("Step 2 — Push Signed-In Notebooks into Foliocask (100% Local)")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(palette.foreground)
-                    Text("Once signed in on your browser, click Copy Local Sync Script below and run it in your browser's DevTools Console (or bookmarklet) to push all visible notebooks directly into Foliocask at \(loopbackBaseURL) with a one-time session token.")
+                    Text("Once signed in on Google Chrome or Safari with your notebooks visible, click the button below to automatically pull all visible notebooks into Foliocask.")
                         .font(.system(size: 12))
                         .foregroundStyle(palette.foreground)
                     HStack(spacing: 10) {
-                        Button(copiedScript ? "Copied Local Sync Script" : "Copy Local Sync Script") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(buildBrowserSyncSnippet(), forType: .string)
-                            copiedScript = true
-                            statusMessage = "Copied 127.0.0.1 sync script to clipboard. Paste into your browser Console on NotebookLM to sync."
+                        Button(isPushing ? "Pushing notebooks..." : "Push all visible notebooks into Foliocask") {
+                            pushVisibleNotebooks()
                         }
-                        .buttonStyle(MonochromeButtonStyle(isSelected: copiedScript))
+                        .buttonStyle(MonochromeButtonStyle(isSelected: pushedSuccess))
+                        .disabled(isPushing)
                     }
                 }
                 .padding(14)

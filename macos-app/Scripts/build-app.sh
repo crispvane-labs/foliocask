@@ -63,6 +63,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
   <true/>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Foliocask reads visible notebook titles and links from your open Google Notebook browser tab only when you click Push all visible notebooks into Foliocask.</string>
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key>

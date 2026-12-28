@@ -81,4 +81,17 @@ final class FeatureM8Tests: XCTestCase {
         XCTAssertEqual(box.count, 1)
         XCTAssertEqual(ok.headers["Access-Control-Allow-Origin"], "https://notebooklm.google.com")
     }
+
+    func testBrowserNotebookBridgeEscapesAppleScriptSafely() {
+        let escaped = BrowserNotebookBridge.escapeForAppleScript("const a = \"hi\";\nreturn a;")
+        XCTAssertFalse(escaped.contains("\n"))
+        XCTAssertTrue(escaped.contains("\\\"hi\\\""))
+
+        let chromeScript = BrowserNotebookBridge.chromeAppleScript(jsSource: "return 'ok';")
+        XCTAssertTrue(chromeScript.contains("Google Chrome"))
+        XCTAssertTrue(chromeScript.contains("notebooklm.google.com"))
+
+        let safariScript = BrowserNotebookBridge.safariAppleScript(jsSource: "return 'ok';")
+        XCTAssertTrue(safariScript.contains("Safari"))
+    }
 }
