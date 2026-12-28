@@ -16,7 +16,7 @@ public struct GoogleNotebookLoginView: View {
     @State private var isPushing: Bool = false
     @State private var pushedSuccess: Bool = false
     @State private var pastedInput: String = ""
-    @State private var statusMessage: String = "Click notebook.google.com or notebooklm.google.com to sign in with your default browser (Passkeys supported natively)."
+    @State private var statusMessage: String = "Click notebook.google.com to sign in with your default browser (Passkeys supported natively)."
 
     public init(
         loopbackBaseURL: String,
@@ -111,7 +111,7 @@ public struct GoogleNotebookLoginView: View {
                     Text("Step 1 — Sign In via Your Default Web Browser (Passkey Supported)")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(palette.foreground)
-                    Text("Click either button below to open Google Notebook in your Mac's default web browser (Chrome or Safari), where Passkeys and 2-Step Verification work natively.")
+                    Text("Click the button below to open https://notebook.google.com/ in your Mac's default web browser (Chrome or Safari), where Passkeys and 2-Step Verification work natively.")
                         .font(.system(size: 12))
                         .foregroundStyle(palette.foreground)
                     HStack(spacing: 10) {
@@ -119,11 +119,6 @@ public struct GoogleNotebookLoginView: View {
                             openInDefaultBrowser("https://notebook.google.com/", label: "notebook.google.com")
                         }
                         .buttonStyle(MonochromeButtonStyle(isSelected: activeSite == "notebook.google.com"))
-
-                        Button("notebooklm.google.com") {
-                            openInDefaultBrowser("https://notebooklm.google.com/", label: "notebooklm.google.com")
-                        }
-                        .buttonStyle(MonochromeButtonStyle(isSelected: activeSite == "notebooklm.google.com"))
                     }
                 }
                 .padding(14)
@@ -155,7 +150,7 @@ public struct GoogleNotebookLoginView: View {
                     Text("Or Paste Notebook URLs / JSON Directly")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(palette.foreground)
-                    MonochromeTextField("Paste NotebookLM URLs (one per line) or JSON...", text: $pastedInput, padding: 9)
+                    MonochromeTextField("Paste https://notebook.google.com/ URLs (one per line) or JSON...", text: $pastedInput, padding: 9)
                     Button("Import Pasted Notebooks") {
                         importPasted()
                     }

@@ -8,14 +8,14 @@ final class FeatureM8Tests: XCTestCase {
           {
             "id": null,
             "title": "The Intelligence of the Self-Taught",
-            "url": "https://notebooklm.google.com/notebook/abc-123",
+            "url": "https://notebook.google.com/notebook/abc-123",
             "summary": "Six habits of independent learners.",
             "updatedAt": "2026-12-27"
           },
           {
             "id": null,
             "title": "Duplicate Same URL",
-            "url": "https://notebooklm.google.com/notebook/abc-123",
+            "url": "https://notebook.google.com/notebook/abc-123",
             "summary": "Should be deduplicated.",
             "updatedAt": "2026-12-27"
           },
@@ -34,7 +34,7 @@ final class FeatureM8Tests: XCTestCase {
         XCTAssertEqual(parsed[1].id, "nb_custom_2")
 
         let existing = [
-            NotebookItem(id: "nb_abc-123", title: "Old Title", sourceUrl: "https://notebooklm.google.com/notebook/abc-123"),
+            NotebookItem(id: "nb_abc-123", title: "Old Title", sourceUrl: "https://notebook.google.com/notebook/abc-123"),
             NotebookItem(id: "nb_local_only", title: "Local Note")
         ]
 
@@ -58,13 +58,13 @@ final class FeatureM8Tests: XCTestCase {
             box.count = items.count
         }
 
-        let body = #"[{"title":"Browser Synced Notebook","url":"https://notebooklm.google.com/notebook/sync1"}]"#
+        let body = #"[{"title":"Browser Synced Notebook","url":"https://notebook.google.com/notebook/sync1"}]"#
 
         // Missing token -> 401
         let unauth = server.dispatchRequest(
             method: "POST",
             target: "/api/local-sync",
-            headers: ["origin": "https://notebooklm.google.com"],
+            headers: ["origin": "https://notebook.google.com"],
             body: body
         )
         XCTAssertEqual(unauth.statusCode, 401)
@@ -74,12 +74,12 @@ final class FeatureM8Tests: XCTestCase {
         let ok = server.dispatchRequest(
             method: "POST",
             target: "/api/local-sync?token=test-sync-token-1234567890",
-            headers: ["origin": "https://notebooklm.google.com"],
+            headers: ["origin": "https://notebook.google.com"],
             body: body
         )
         XCTAssertEqual(ok.statusCode, 200)
         XCTAssertEqual(box.count, 1)
-        XCTAssertEqual(ok.headers["Access-Control-Allow-Origin"], "https://notebooklm.google.com")
+        XCTAssertEqual(ok.headers["Access-Control-Allow-Origin"], "https://notebook.google.com")
     }
 
     func testBrowserNotebookBridgeEscapesAppleScriptSafely() {
@@ -89,9 +89,12 @@ final class FeatureM8Tests: XCTestCase {
 
         let chromeScript = BrowserNotebookBridge.chromeAppleScript(jsSource: "return 'ok';")
         XCTAssertTrue(chromeScript.contains("Google Chrome"))
-        XCTAssertTrue(chromeScript.contains("notebooklm.google.com"))
+        XCTAssertTrue(chromeScript.contains("notebook.google.com"))
+        XCTAssertFalse(chromeScript.contains("notebooklm.google.com"))
 
         let safariScript = BrowserNotebookBridge.safariAppleScript(jsSource: "return 'ok';")
         XCTAssertTrue(safariScript.contains("Safari"))
+        XCTAssertTrue(safariScript.contains("notebook.google.com"))
+        XCTAssertFalse(safariScript.contains("notebooklm.google.com"))
     }
 }

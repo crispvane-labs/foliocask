@@ -10,7 +10,7 @@ public enum BrowserSyncError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .noMatchingTabFound:
-            return "No open notebook.google.com or notebooklm.google.com tab was found in Google Chrome or Safari. Open it via Step 1 first."
+            return "No open https://notebook.google.com/ tab was found in Google Chrome or Safari. Open it via Step 1 first."
         case .appleEventsJavaScriptDisabled(let browser):
             if browser == "Google Chrome" {
                 return "In Google Chrome, enable View → Developer → Allow JavaScript from Apple Events once, then click Push all visible notebooks into Foliocask again."
@@ -48,7 +48,7 @@ public enum BrowserNotebookBridge {
             repeat with w in windows
                 repeat with t in tabs of w
                     set tabURL to URL of t
-                    if tabURL contains "notebooklm.google.com" or tabURL contains "notebook.google.com" then
+                    if tabURL contains "notebook.google.com" then
                         return execute t javascript "\(escapedJS)"
                     end if
                 end repeat
@@ -68,7 +68,7 @@ public enum BrowserNotebookBridge {
             repeat with w in windows
                 repeat with t in tabs of w
                     set tabURL to URL of t
-                    if tabURL contains "notebooklm.google.com" or tabURL contains "notebook.google.com" then
+                    if tabURL contains "notebook.google.com" then
                         return do JavaScript "\(escapedJS)" in t
                     end if
                 end repeat

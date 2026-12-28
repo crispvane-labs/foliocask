@@ -150,8 +150,7 @@ public final class LoopbackServer: @unchecked Sendable {
     }
 
     private static func localCORSHeaders(for origin: String) -> [String: String] {
-        let allowed = origin == "https://notebooklm.google.com"
-            || origin == "https://notebook.google.com"
+        let allowed = origin == "https://notebook.google.com"
             || origin.hasPrefix("chrome-extension://")
             || origin.hasPrefix("http://127.0.0.1")
         guard allowed else { return [:] }

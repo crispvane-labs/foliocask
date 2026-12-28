@@ -70,7 +70,7 @@ public final class LocalNotebookStore: Sendable {
             NotebookItem(
                 id: "nb_seed_1",
                 title: "Artificial Intelligence Research",
-                sourceUrl: "https://notebooklm.google.com/notebook/seed-1",
+                sourceUrl: "https://notebook.google.com/notebook/seed-1",
                 summary: "Deep learning, neural networks, and alignment synthesis.",
                 notes: [NotebookNote(title: "Safety", body: "Evaluating intelligence benchmarks and color perception.")],
                 sources: [NotebookSource(title: "Attention Is All You Need", url: "https://arxiv.org/abs/1706.03762")],
@@ -80,7 +80,7 @@ public final class LocalNotebookStore: Sendable {
             NotebookItem(
                 id: "nb_seed_2",
                 title: "Business Intelligence & Analytics",
-                sourceUrl: "https://notebooklm.google.com/notebook/seed-2",
+                sourceUrl: "https://notebook.google.com/notebook/seed-2",
                 summary: "Quarterly colour dashboards and executive growth metrics.",
                 tags: ["business", "analytics"],
                 nested: true,
@@ -89,7 +89,7 @@ public final class LocalNotebookStore: Sendable {
             NotebookItem(
                 id: "nb_seed_3",
                 title: "The Intelligence of the Self-Taught",
-                sourceUrl: "https://notebooklm.google.com/notebook/seed-3",
+                sourceUrl: "https://notebook.google.com/notebook/seed-3",
                 summary: "Six habits of independent learners and deep synthesis.",
                 tags: ["learning", "intelligence"],
                 updatedAt: "2026-12-23"
