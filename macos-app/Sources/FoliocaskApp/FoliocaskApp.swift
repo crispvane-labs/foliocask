@@ -89,12 +89,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
 
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
-    private var helpWindow: NSWindow?
+    private var helpWindows: [String: NSWindow] = [:]
     private var aboutWindow: NSWindow?
     private var shareWindow: NSWindow?
     private var linksManagerWindow: NSWindow?
     private var googleLoginWindow: NSWindow?
-    private var selectedHelpTopicID: String = HelpTopic.standardMacTopics.first?.id ?? "features-and-usage"
 
     private let sidebarToolbarItemID = NSToolbarItem.Identifier("fc.toggleSettingsSidebar")
 
@@ -433,47 +432,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     }
 
     @objc private func openHelpSearch() {
-        openIsolatedHelpWindow(topicID: HelpTopic.standardMacTopics.first?.id ?? "features-and-usage")
-    }
+        let key = "help_search"
+        let defaultSize = NSSize(width: 760, height: 560)
+        let minSize = NSSize(width: 660, height: 480)
 
-    @objc private func openHelpTopic(_ sender: NSMenuItem) {
-        let topicID = (sender.representedObject as? String) ?? "features-and-usage"
-        openIsolatedHelpWindow(topicID: topicID)
-    }
-
-    private func openIsolatedHelpWindow(topicID: String) {
-        selectedHelpTopicID = topicID
-        let binding = Binding<String>(
-            get: { [weak self] in self?.selectedHelpTopicID ?? topicID },
-            set: { [weak self] newVal in self?.selectedHelpTopicID = newVal }
-        )
-
-        let defaultHelpSize = NSSize(width: 760, height: 560)
-        let minHelpSize = NSSize(width: 660, height: 480)
-
-        if let existing = helpWindow {
-            let savedFrame = existing.frame
-            existing.minSize = minHelpSize
-            existing.contentViewController = NSHostingController(rootView: HelpView(selectedTopicID: binding))
-            let safeW = max(savedFrame.width, minHelpSize.width)
-            let safeH = max(savedFrame.height, minHelpSize.height)
-            existing.setFrame(NSRect(x: savedFrame.origin.x, y: savedFrame.origin.y, width: safeW, height: safeH), display: true)
+        if let existing = helpWindows[key] {
             existing.makeKeyAndOrderFront(nil)
             return
         }
 
         let win = NSWindow(
-            contentRect: NSRect(origin: .zero, size: defaultHelpSize),
+            contentRect: NSRect(origin: .zero, size: defaultSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
-        win.title = "Foliocask — Help"
-        win.minSize = minHelpSize
+        win.title = "Foliocask — Search Help"
+        win.minSize = minSize
         win.isReleasedWhenClosed = false
-        win.contentViewController = NSHostingController(rootView: HelpView(selectedTopicID: binding))
-        windowPersistence.restore(window: win, windowID: "help", defaultSize: defaultHelpSize, minSize: minHelpSize)
-        helpWindow = win
+        win.contentViewController = NSHostingController(rootView: SearchHelpWindowView())
+        windowPersistence.restore(window: win, windowID: key, defaultSize: defaultSize, minSize: minSize)
+        helpWindows[key] = win
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func openHelpTopic(_ sender: NSMenuItem) {
+        let topicID = (sender.representedObject as? String) ?? "features-and-usage"
+        guard let topic = HelpTopic.standardMacTopics.first(where: { $0.id == topicID }) else { return }
+        openDedicatedHelpTopicWindow(topic: topic)
+    }
+
+    private func openDedicatedHelpTopicWindow(topic: HelpTopic) {
+        let key = "help_\(topic.id)"
+        let defaultSize = NSSize(width: 760, height: 560)
+        let minSize = NSSize(width: 660, height: 480)
+
+        if let existing = helpWindows[key] {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let win = NSWindow(
+            contentRect: NSRect(origin: .zero, size: defaultSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Foliocask — \(topic.title)"
+        win.minSize = minSize
+        win.isReleasedWhenClosed = false
+        win.contentViewController = NSHostingController(rootView: HelpTopicWindowView(topic: topic))
+        windowPersistence.restore(window: win, windowID: key, defaultSize: defaultSize, minSize: minSize)
+        helpWindows[key] = win
         win.makeKeyAndOrderFront(nil)
     }
 
