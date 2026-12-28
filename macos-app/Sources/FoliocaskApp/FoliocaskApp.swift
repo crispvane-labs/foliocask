@@ -94,11 +94,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     private var shareWindow: NSWindow?
     private var linksManagerWindow: NSWindow?
     private var googleLoginWindow: NSWindow?
+    private var launchAtLoginMenuItem: NSMenuItem?
+    private var appearanceMenuItems: [AppearanceMode: NSMenuItem] = [:]
 
     private let sidebarToolbarItemID = NSToolbarItem.Identifier("fc.toggleSettingsSidebar")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         prefs.applyAppearance()
+        prefs.onLaunchAtLoginChanged = { [weak self] enabled in
+            self?.launchAtLoginMenuItem?.state = enabled ? .on : .off
+        }
+        prefs.onAppearanceChanged = { [weak self] mode in
+            self?.syncAppearanceMenuStates(active: mode)
+        }
         windowPersistence.onWindowClosed = { [weak self] windowID in
             if windowID == "settings" {
                 self?.uiState.isSettingsVisible = false
@@ -112,6 +120,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         try? loopbackServer.start(preferredPort: 48291)
         buildAlphabetizedMenuBar()
         showMainWindow()
+    }
+
+    private func syncAppearanceMenuStates(active: AppearanceMode) {
+        for (mode, item) in appearanceMenuItems {
+            item.state = (mode == active) ? .on : .off
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -132,7 +146,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         // 1. OS-mandatory App Menu: Foliocask (includes About Foliocask)
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu(title: "Foliocask")
-        appMenu.addItem(withTitle: "About Foliocask", action: #selector(openAboutWindow), keyEquivalent: "")
+        let aboutItem = appMenu.addItem(withTitle: "About Foliocask", action: #selector(openAboutWindow), keyEquivalent: "")
+        aboutItem.target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Foliocask", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         appMenuItem.submenu = appMenu
@@ -159,10 +174,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         let helpMenuItem = NSMenuItem()
         let helpMenu = NSMenu(title: "Help")
         let searchHelpItem = NSMenuItem(title: "Search Help", action: #selector(openHelpSearch), keyEquivalent: "")
+        searchHelpItem.target = self
         helpMenu.addItem(searchHelpItem)
         helpMenu.addItem(.separator())
         for topic in HelpTopic.standardMacTopics {
             let item = NSMenuItem(title: topic.title, action: #selector(openHelpTopic(_:)), keyEquivalent: "")
+            item.target = self
             item.representedObject = topic.id
             helpMenu.addItem(item)
         }
@@ -172,36 +189,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         // 5. Settings (Single instance on same menu bar row as Help)
         let settingsMenuItem = NSMenuItem()
         let settingsMenu = NSMenu(title: "Settings")
-        settingsMenu.addItem(withTitle: "Open / Toggle Settings", action: #selector(toggleSettingsWindow), keyEquivalent: "")
+        let toggleSettingsItem = settingsMenu.addItem(withTitle: "Open / Toggle Settings", action: #selector(toggleSettingsWindow), keyEquivalent: "")
+        toggleSettingsItem.target = self
         settingsMenu.addItem(.separator())
 
         let appearanceSubItem = NSMenuItem(title: "Switch Light/Dark modes", action: nil, keyEquivalent: "")
         let appearanceSubMenu = NSMenu(title: "Switch Light/Dark modes")
+        appearanceMenuItems.removeAll()
         for mode in AppearanceMode.allCases {
             let mItem = NSMenuItem(title: mode.label, action: #selector(selectAppearanceMode(_:)), keyEquivalent: "")
+            mItem.target = self
             mItem.representedObject = mode.rawValue
+            mItem.state = (mode == prefs.appearanceMode) ? .on : .off
+            appearanceMenuItems[mode] = mItem
             appearanceSubMenu.addItem(mItem)
         }
         appearanceSubItem.submenu = appearanceSubMenu
         settingsMenu.addItem(appearanceSubItem)
 
-        settingsMenu.addItem(withTitle: "Launch app at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
-        settingsMenu.addItem(withTitle: "Shortcut Mapping", action: #selector(openSettingsWindow), keyEquivalent: "")
+        let loginItem = settingsMenu.addItem(withTitle: "Launch app at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        loginItem.target = self
+        loginItem.state = prefs.launchAtLogin ? .on : .off
+        launchAtLoginMenuItem = loginItem
+
+        let shortcutItem = settingsMenu.addItem(withTitle: "Shortcut Mapping", action: #selector(openSettingsWindow), keyEquivalent: "")
+        shortcutItem.target = self
         settingsMenuItem.submenu = settingsMenu
         mainMenu.addItem(settingsMenuItem)
 
         // 6. View
         let viewMenuItem = NSMenuItem()
         let viewMenu = NSMenu(title: "View")
-        viewMenu.addItem(withTitle: "Toggle Settings Sidebar", action: #selector(toggleSettingsWindow), keyEquivalent: "")
+        let viewToggleItem = viewMenu.addItem(withTitle: "Toggle Settings Sidebar", action: #selector(toggleSettingsWindow), keyEquivalent: "")
+        viewToggleItem.target = self
         viewMenuItem.submenu = viewMenu
         mainMenu.addItem(viewMenuItem)
 
         // 7. Window
         let windowMenuItem = NSMenuItem()
         let windowMenu = NSMenu(title: "Window")
-        windowMenu.addItem(withTitle: "Show Main Window", action: #selector(showMainWindowAction), keyEquivalent: "")
-        windowMenu.addItem(withTitle: "Local Links Manager", action: #selector(openLinksManagerWindow), keyEquivalent: "")
+        let showMainItem = windowMenu.addItem(withTitle: "Show Main Window", action: #selector(showMainWindowAction), keyEquivalent: "")
+        showMainItem.target = self
+        let showLinksItem = windowMenu.addItem(withTitle: "Local Links Manager", action: #selector(openLinksManagerWindow), keyEquivalent: "")
+        showLinksItem.target = self
         windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "")
         windowMenuItem.submenu = windowMenu
         mainMenu.addItem(windowMenuItem)

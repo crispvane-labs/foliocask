@@ -8,6 +8,7 @@ public final class AppPreferences: ObservableObject {
         didSet {
             UserDefaults.standard.set(appearanceMode.rawValue, forKey: "fc.appearanceMode")
             applyAppearance()
+            onAppearanceChanged?(appearanceMode)
         }
     }
 
@@ -15,8 +16,12 @@ public final class AppPreferences: ObservableObject {
         didSet {
             UserDefaults.standard.set(launchAtLogin, forKey: "fc.launchAtLogin")
             updateLoginItem()
+            onLaunchAtLoginChanged?(launchAtLogin)
         }
     }
+
+    public var onAppearanceChanged: ((AppearanceMode) -> Void)?
+    public var onLaunchAtLoginChanged: ((Bool) -> Void)?
 
     @Published public var shortcutMapping: ShortcutMapping {
         didSet {
