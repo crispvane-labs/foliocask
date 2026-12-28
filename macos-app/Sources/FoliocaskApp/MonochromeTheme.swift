@@ -35,6 +35,7 @@ public struct MonochromePalette {
 
 public struct MonochromeButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
     public let isSelected: Bool
 
     public init(isSelected: Bool = false) {
@@ -44,8 +45,10 @@ public struct MonochromeButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         let palette = MonochromePalette(colorScheme: colorScheme)
         let active = isSelected || configuration.isPressed
-        let bg = active ? palette.selectedButtonBackground : palette.defaultButtonBackground
-        let fg = active ? palette.selectedButtonForeground : palette.defaultButtonForeground
+        // Disabled buttons use a dashed outline, because fading them would produce grey text.
+        let outlined = active || !isEnabled
+        let bg = outlined ? palette.selectedButtonBackground : palette.defaultButtonBackground
+        let fg = outlined ? palette.selectedButtonForeground : palette.defaultButtonForeground
 
         HStack(spacing: 4) {
             if active {
@@ -64,7 +67,7 @@ public struct MonochromeButtonStyle: ButtonStyle {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(palette.foreground, lineWidth: 2)
+                .stroke(palette.foreground, style: StrokeStyle(lineWidth: 2, dash: isEnabled ? [] : [4, 4]))
         )
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }

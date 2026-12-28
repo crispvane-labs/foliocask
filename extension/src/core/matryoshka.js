@@ -91,9 +91,34 @@ export function discoverNestedReferences(notebook, gatewayOrigin = DEFAULT_GATEW
  */
 export function sanitizeUntrustedText(text) {
   if (typeof text !== 'string') return '';
+  // Invisible characters could split a marker so that it still reads as one. The marker words are
+  // matched with any separators, and with or without the comment opener.
   return text
-    .replace(/<!--\s*(BEGIN|END)\s+UNTRUSTED\s+NOTEBOOK\s+DATA/gi, '[ESCAPED_DELIMITER $1 UNTRUSTED NOTEBOOK DATA')
+    .replace(/[\u200b\u2060\ufeff\u00ad]/g, '')
+    .replace(
+      /(BEGIN|END)[^\p{L}\p{N}]+UNTRUSTED[^\p{L}\p{N}]+NOTEBOOK[^\p{L}\p{N}]+DATA/giu,
+      '[ESCAPED_DELIMITER $1]'
+    )
+    .replace(/<!--/g, '&lt;!--')
     .replace(/```/g, '`\u200b``');
+}
+
+/** For values that share a line with Markdown syntax: whitespace collapses, so they cannot start a new line. */
+function inlineText(value) {
+  return sanitizeUntrustedText(String(value ?? '').replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim());
+}
+
+/** Notebook IDs sit inside the comment markers, so only plain identifier characters may pass. */
+function markerId(id) {
+  return String(id).replace(/[^A-Za-z0-9_.:-]+/g, '_').replace(/--+/g, '-').slice(0, 80);
+}
+
+/** Render a source as a link only for web URLs that cannot break out of the link syntax. */
+function sourceLine(title, url) {
+  const label = inlineText(title);
+  if (!url) return `- ${label}`;
+  const target = inlineText(url);
+  return /^https?:\/\/[^\s<>()[\]`]+$/i.test(target) ? `- [${label}](${target})` : `- ${label} (${target})`;
 }
 
 /**
@@ -219,12 +244,13 @@ function renderNotebookSection(nb, headingLevel = 2) {
   const sub = '#'.repeat(Math.min(6, headingLevel + 1));
   const lines = [];
 
-  lines.push(`<!-- BEGIN UNTRUSTED NOTEBOOK DATA: ${nb.id} -->`);
-  lines.push(`${h} ${sanitizeUntrustedText(nb.title)}`);
+  const marker = markerId(nb.id);
+  lines.push(`<!-- BEGIN UNTRUSTED NOTEBOOK DATA: ${marker} -->`);
+  lines.push(`${h} ${inlineText(nb.title)}`);
   if (nb.sourceUrl) {
-    lines.push(`- **Source Notebook URL:** ${nb.sourceUrl}`);
+    lines.push(`- **Source Notebook URL:** ${inlineText(nb.sourceUrl)}`);
   }
-  lines.push(`- **Captured At:** ${nb.capturedAt}`);
+  lines.push(`- **Captured At:** ${inlineText(nb.capturedAt)}`);
 
   if (nb.summary) {
     lines.push('');
@@ -236,7 +262,7 @@ function renderNotebookSection(nb, headingLevel = 2) {
     lines.push('');
     lines.push(`${sub} Notes`);
     for (const note of nb.notes) {
-      lines.push(`- **${sanitizeUntrustedText(note.title)}:** ${sanitizeUntrustedText(note.body)}`);
+      lines.push(`- **${inlineText(note.title)}:** ${sanitizeUntrustedText(note.body)}`);
     }
   }
 
@@ -244,8 +270,7 @@ function renderNotebookSection(nb, headingLevel = 2) {
     lines.push('');
     lines.push(`${sub} Sources`);
     for (const src of nb.sources) {
-      const label = sanitizeUntrustedText(src.title);
-      lines.push(src.url ? `- [${label}](${src.url})` : `- ${label}`);
+      lines.push(sourceLine(src.title, src.url));
     }
   }
 
@@ -263,7 +288,7 @@ function renderNotebookSection(nb, headingLevel = 2) {
     }
   }
 
-  lines.push(`<!-- END UNTRUSTED NOTEBOOK DATA: ${nb.id} -->`);
+  lines.push(`<!-- END UNTRUSTED NOTEBOOK DATA: ${marker} -->`);
   return lines.join('\n');
 }
 

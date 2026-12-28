@@ -13,11 +13,11 @@ export async function sha256Hex(input) {
 }
 
 export function generatePublicId(length = 12) {
-  const bytes = new Uint8Array(length);
-  crypto.getRandomValues(bytes);
   let out = '';
-  for (let i = 0; i < length; i += 1) {
-    out += BASE62[bytes[i] % BASE62.length];
+  while (out.length < length) {
+    const [byte] = crypto.getRandomValues(new Uint8Array(1));
+    // 248 = 4 * 62: discarding larger bytes keeps every character equally likely.
+    if (byte < 248) out += BASE62[byte % BASE62.length];
   }
   return out;
 }

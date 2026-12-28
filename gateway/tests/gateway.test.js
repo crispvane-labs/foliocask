@@ -49,10 +49,11 @@ function createMockEnv() {
                 return { success: true };
               }
               if (normalized.startsWith('UPDATE bundles SET read_count = read_count + 1')) {
-                const [id] = args;
-                const row = rows.get(id);
-                if (row) row.read_count += 1;
-                return { success: true };
+                const row = rows.get(args[0]);
+                const capped = normalized.includes('read_count < max_reads') && row && row.max_reads !== null && row.read_count >= row.max_reads;
+                if (!row || capped) return { success: true, meta: { changes: 0 } };
+                row.read_count += 1;
+                return { success: true, meta: { changes: 1 } };
               }
               if (normalized.startsWith('DELETE FROM bundles WHERE id = ?')) {
                 rows.delete(args[0]);
@@ -286,4 +287,97 @@ test('Links Management Webpage (/manage & /manage.js) serves strict CSP monochro
   assert.equal(jsRes.status, 200);
   assert.match(jsRes.headers.get('Content-Type'), /application\/javascript/);
   assert.match(await jsRes.text(), /DELETE/);
+});
+
+// ---- Audit regressions ----
+
+const API = 'https://foliocask.crispvanelabs.com/api/v1/bundles';
+const call = (env, method, body, path = '', headers = {}) =>
+  worker.fetch(
+    new Request(`${API}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${OWNER_TOKEN}`, 'Content-Type': 'application/json', ...headers },
+      body: typeof body === 'string' ? body : JSON.stringify(body)
+    }),
+    env
+  );
+const ENVELOPE = { alg: 'AES-256-GCM', kdf: 'PBKDF2-SHA256', iterations: 310000, salt: 'AAAA', iv: 'AAAA', ciphertext: 'AAAA' };
+
+test('concurrent reads cannot exceed maxReads', async () => {
+  const env = createMockEnv();
+  const { shareUrl } = await (await call(env, 'POST', { maxReads: 1, markdown: 'x' })).json();
+  // Real storage takes time, so every request passes the first check before any read is counted.
+  const realGet = env.BUNDLES.get;
+  env.BUNDLES.get = async (key) => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return realGet(key);
+  };
+  const statuses = await Promise.all(Array.from({ length: 5 }, async () => (await worker.fetch(new Request(shareUrl), env)).status));
+  assert.deepEqual(statuses.sort(), [200, 410, 410, 410, 410]);
+});
+
+test('JSON bodies that are not objects get 400', async () => {
+  const env = createMockEnv();
+  const { id } = await (await call(env, 'POST', { markdown: 'x' })).json();
+  for (const body of ['null', '[]', '"text"', '5']) {
+    assert.equal((await call(env, 'POST', body)).status, 400, `POST ${body}`);
+    assert.equal((await call(env, 'PATCH', body, `/${id}`)).status, 400, `PATCH ${body}`);
+  }
+});
+
+test('maxReads must be a whole number from 1 to 100000 on POST and PATCH', async () => {
+  const env = createMockEnv();
+  const { id } = await (await call(env, 'POST', { markdown: 'x' })).json();
+  for (const maxReads of ['5abc', 1.5, 0, 100001, true]) {
+    assert.equal((await call(env, 'POST', { maxReads })).status, 400, `POST ${maxReads}`);
+    assert.equal((await call(env, 'PATCH', { maxReads }, `/${id}`)).status, 400, `PATCH ${maxReads}`);
+  }
+  assert.equal((await call(env, 'PATCH', { maxReads: 7 }, `/${id}`)).status, 200);
+});
+
+test('E2EE bundles need ciphertext and never store plaintext', async () => {
+  const env = createMockEnv();
+  assert.equal((await call(env, 'POST', { e2ee: true, markdown: 'plain secret' })).status, 400);
+  const res = await call(env, 'POST', { e2ee: true, markdown: 'plain secret', bundle: { a: 'plain secret' }, ciphertext: ENVELOPE });
+  assert.equal(res.status, 201);
+  assert.ok(![...env.BUNDLES._store.values()].join('').includes('plain secret'));
+});
+
+test('an unreadable stored expiry fails closed', async () => {
+  const env = createMockEnv();
+  const { id, shareUrl } = await (await call(env, 'POST', { visibility: 'public', markdown: 'x' })).json();
+  env.DB._rows.get(id).expires_at = 'garbage';
+  assert.equal((await worker.fetch(new Request(shareUrl), env)).status, 410);
+});
+
+test('oversized uploads are refused from Content-Length before the body is read', async () => {
+  const env = createMockEnv();
+  const request = {
+    method: 'POST',
+    url: API,
+    headers: new Headers({ Authorization: `Bearer ${OWNER_TOKEN}`, 'Content-Length': '99999999' }),
+    text: async () => assert.fail('body was read')
+  };
+  assert.equal((await worker.fetch(request, env)).status, 413);
+});
+
+test('one failed purge does not stop the rest', async () => {
+  const env = createMockEnv();
+  const expiresAt = '2025-01-01T00:00:00.000Z';
+  const first = await (await call(env, 'POST', { expiresAt })).json();
+  await call(env, 'POST', { expiresAt });
+  const realDelete = env.BUNDLES.delete;
+  env.BUNDLES.delete = async (key) => {
+    if (key.includes(first.id)) throw new Error('R2 unavailable');
+    return realDelete(key);
+  };
+  assert.equal(await purgeExpiredBundles(env), 1);
+  assert.deepEqual([...env.DB._rows.keys()], [first.id]);
+});
+
+test('a failed database insert does not leave the payload behind', async () => {
+  const env = createMockEnv();
+  env.DB.prepare = () => ({ bind: () => ({ run: async () => { throw new Error('D1 unavailable'); } }) });
+  await assert.rejects(call(env, 'POST', { markdown: 'x' }));
+  assert.equal(env.BUNDLES._store.size, 0);
 });

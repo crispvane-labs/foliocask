@@ -7,6 +7,9 @@
  */
 
 const PBKDF2_ITERATIONS = 310000;
+// Bounds for envelopes read from outside: too few is weak, too many hangs the browser.
+const MIN_ITERATIONS = 100000;
+const MAX_ITERATIONS = 2000000;
 
 function bytesToBase64Url(bytes) {
   let binary = '';
@@ -87,13 +90,23 @@ export async function encryptPayloadWithPassphrase(plaintext, passphrase) {
  * Decrypt an AES-256-GCM envelope with the user passphrase.
  */
 export async function decryptPayloadWithPassphrase(envelope, passphrase) {
-  if (!envelope || envelope.alg !== 'AES-256-GCM') {
+  const iterations = envelope?.iterations;
+  if (
+    envelope?.alg !== 'AES-256-GCM' ||
+    envelope.kdf !== 'PBKDF2-SHA256' ||
+    !Number.isInteger(iterations) ||
+    iterations < MIN_ITERATIONS ||
+    iterations > MAX_ITERATIONS
+  ) {
     throw new Error('Unsupported encrypted envelope.');
   }
   const salt = base64UrlToBytes(envelope.salt);
   const iv = base64UrlToBytes(envelope.iv);
   const ciphertext = base64UrlToBytes(envelope.ciphertext);
-  const key = await deriveAesKey(passphrase, salt, envelope.iterations || PBKDF2_ITERATIONS);
+  if (salt.length < 16 || salt.length > 64 || iv.length !== 12) {
+    throw new Error('Unsupported encrypted envelope.');
+  }
+  const key = await deriveAesKey(passphrase, salt, iterations);
 
   const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext);
   return new TextDecoder().decode(plainBuf);

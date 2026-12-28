@@ -15,6 +15,12 @@ public struct RectBox: Codable, Equatable, Sendable {
 
     public var maxX: Double { x + width }
     public var maxY: Double { y + height }
+    var midX: Double { x + width / 2 }
+    var midY: Double { y + height / 2 }
+
+    func contains(x px: Double, y py: Double) -> Bool {
+        px >= x && px < maxX && py >= y && py < maxY
+    }
 }
 
 public struct DisplayDescriptor: Codable, Equatable, Sendable {
@@ -54,6 +60,8 @@ public enum WindowFrameMath {
         }
 
         let targetDisplay = activeDisplays.first(where: { $0.displayID == saved.displayID })
+            // macOS can renumber displays after a reboot: prefer the one the window was actually on.
+            ?? activeDisplays.first(where: { $0.visibleFrame.contains(x: saved.frame.midX, y: saved.frame.midY) })
             ?? activeDisplays[0]
 
         return clamp(

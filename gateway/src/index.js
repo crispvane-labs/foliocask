@@ -73,7 +73,8 @@ function isExpiredOrRevoked(row, nowMs) {
   if (row.revoked_at) return { blocked: true, reason: 'revoked' };
   if (row.expires_at) {
     const expMs = Date.parse(row.expires_at);
-    if (!Number.isNaN(expMs) && expMs <= nowMs) {
+    // An unreadable expiry counts as expired, never as "no expiry".
+    if (Number.isNaN(expMs) || expMs <= nowMs) {
       return { blocked: true, reason: 'expired' };
     }
   }
@@ -81,6 +82,32 @@ function isExpiredOrRevoked(row, nowMs) {
     return { blocked: true, reason: 'read_limit_reached' };
   }
   return { blocked: false, reason: null };
+}
+
+/** Read a JSON object body, or return the error Response to send. */
+async function readJsonObject(request) {
+  const tooLarge = () => ({ error: jsonResponse({ error: 'Payload exceeds 2 MB limit.' }, 413, request) });
+  if (Number(request.headers.get('Content-Length')) > MAX_BODY_BYTES) return tooLarge();
+  const rawText = await request.text();
+  if (new TextEncoder().encode(rawText).length > MAX_BODY_BYTES) return tooLarge();
+  try {
+    const value = JSON.parse(rawText);
+    if (value && typeof value === 'object' && !Array.isArray(value)) return { value };
+  } catch {
+    // Reported below
+  }
+  return { error: jsonResponse({ error: 'Invalid JSON body.' }, 400, request) };
+}
+
+/** null means unlimited; undefined means invalid. */
+function parseMaxReads(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = typeof raw === 'string' ? Number(raw) : raw;
+  return Number.isInteger(n) && n >= 1 && n <= 100000 ? n : undefined;
+}
+
+function isEncryptedEnvelope(value) {
+  return Boolean(value) && ['salt', 'iv', 'ciphertext'].every((key) => typeof value[key] === 'string' && value[key]);
 }
 
 function renderHtmlBundle(row, markdownText) {
@@ -131,21 +158,14 @@ function renderHtmlBundle(row, markdownText) {
 }
 
 async function handleCreateBundle(request, env, ownerHash) {
-  const rawText = await request.text();
-  const bodyBytes = new TextEncoder().encode(rawText).length;
-  if (bodyBytes > MAX_BODY_BYTES) {
-    return jsonResponse({ error: 'Payload exceeds 2 MB limit.' }, 413, request);
-  }
-
-  let payload;
-  try {
-    payload = JSON.parse(rawText);
-  } catch {
-    return jsonResponse({ error: 'Invalid JSON body.' }, 400, request);
-  }
+  const { value: payload, error } = await readJsonObject(request);
+  if (error) return error;
 
   const visibility = payload.visibility === 'public' ? 'public' : 'private';
   const e2ee = Boolean(payload.e2ee && visibility === 'private');
+  if (e2ee && !isEncryptedEnvelope(payload.ciphertext)) {
+    return jsonResponse({ error: 'E2EE bundles must include an encrypted payload.' }, 400, request);
+  }
   const title = String(payload.title || 'Foliocask Notebook Bundle').trim().slice(0, 160);
   const notebookCount = Math.max(0, Number.parseInt(payload.notebookCount, 10) || 0);
 
@@ -158,13 +178,9 @@ async function handleCreateBundle(request, env, ownerHash) {
     expiresAt = new Date(parsedExp).toISOString();
   }
 
-  let maxReads = null;
-  if (payload.maxReads !== null && payload.maxReads !== undefined && payload.maxReads !== '') {
-    const parsedMax = Number.parseInt(payload.maxReads, 10);
-    if (!Number.isFinite(parsedMax) || parsedMax < 1 || parsedMax > 100000) {
-      return jsonResponse({ error: 'maxReads must be between 1 and 100000.' }, 400, request);
-    }
-    maxReads = parsedMax;
+  const maxReads = parseMaxReads(payload.maxReads);
+  if (maxReads === undefined) {
+    return jsonResponse({ error: 'maxReads must be between 1 and 100000.' }, 400, request);
   }
 
   const createdAt = new Date().toISOString();
@@ -180,9 +196,10 @@ async function handleCreateBundle(request, env, ownerHash) {
     title,
     createdAt,
     expiresAt,
-    bundle: payload.bundle || null,
-    markdown: typeof payload.markdown === 'string' ? payload.markdown : '',
-    ciphertext: e2ee ? payload.ciphertext || null : null
+    // Plaintext sent alongside an encrypted payload is dropped, not stored.
+    bundle: e2ee ? null : payload.bundle || null,
+    markdown: !e2ee && typeof payload.markdown === 'string' ? payload.markdown : '',
+    ciphertext: e2ee ? payload.ciphertext : null
   };
 
   await env.BUNDLES.put(r2Key, JSON.stringify(storedObject), {
@@ -206,7 +223,12 @@ async function handleCreateBundle(request, env, ownerHash) {
       expiresAt,
       maxReads
     )
-    .run();
+    .run()
+    .catch(async (err) => {
+      // Without a row nothing could ever find or purge this object.
+      await env.BUNDLES.delete(r2Key);
+      throw err;
+    });
 
   const origin = env.PUBLIC_ORIGIN || new URL(request.url).origin;
   const shareUrl =
@@ -274,12 +296,8 @@ async function handlePatchBundle(request, env, ownerHash, id) {
     return jsonResponse({ error: 'Cannot modify a revoked bundle.' }, 410, request);
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ error: 'Invalid JSON body.' }, 400, request);
-  }
+  const { value: body, error } = await readJsonObject(request);
+  if (error) return error;
 
   let nextExpiresAt = existing.expires_at;
   if ('expiresAt' in body) {
@@ -296,14 +314,9 @@ async function handlePatchBundle(request, env, ownerHash, id) {
 
   let nextMaxReads = existing.max_reads;
   if ('maxReads' in body) {
-    if (body.maxReads === null || body.maxReads === '') {
-      nextMaxReads = null;
-    } else {
-      const parsed = Number.parseInt(body.maxReads, 10);
-      if (!Number.isFinite(parsed) || parsed < 1) {
-        return jsonResponse({ error: 'Invalid maxReads.' }, 400, request);
-      }
-      nextMaxReads = parsed;
+    nextMaxReads = parseMaxReads(body.maxReads);
+    if (nextMaxReads === undefined) {
+      return jsonResponse({ error: 'maxReads must be between 1 and 100000.' }, 400, request);
     }
   }
 
@@ -379,10 +392,18 @@ async function serveBundleRow(request, env, row) {
 
   const payload = JSON.parse(await obj.text());
 
-  // Increment read_count
-  await env.DB.prepare('UPDATE bundles SET read_count = read_count + 1 WHERE id = ?')
+  // Claim one read atomically, so that concurrent requests cannot exceed max_reads.
+  const claim = await env.DB.prepare(
+    'UPDATE bundles SET read_count = read_count + 1 WHERE id = ? AND (max_reads IS NULL OR read_count < max_reads)'
+  )
     .bind(row.id)
     .run();
+  if (claim.meta.changes === 0) {
+    return new Response('This Foliocask bundle is no longer available (read_limit_reached).', {
+      status: 410,
+      headers: securityHeaders({ 'Content-Type': 'text/plain; charset=utf-8' })
+    });
+  }
 
   const url = new URL(request.url);
   const fmt = (url.searchParams.get('format') || '').toLowerCase();
@@ -431,9 +452,14 @@ export async function purgeExpiredBundles(env, nowIso = new Date().toISOString()
 
   let purged = 0;
   for (const row of results || []) {
-    await env.BUNDLES.delete(row.r2_key);
-    await env.DB.prepare('DELETE FROM bundles WHERE id = ?').bind(row.id).run();
-    purged += 1;
+    try {
+      await env.BUNDLES.delete(row.r2_key);
+      await env.DB.prepare('DELETE FROM bundles WHERE id = ?').bind(row.id).run();
+      purged += 1;
+    } catch (err) {
+      // The row stays, so the next run retries it.
+      console.error(`Purge failed for bundle ${row.id}: ${err.message}`);
+    }
   }
   return purged;
 }

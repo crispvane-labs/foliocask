@@ -48,20 +48,22 @@ public enum MatryoshkaBundler {
 
     public static func parseNestedBundleURL(_ urlString: String) -> (bundleID: String, visibility: String, url: String)? {
         guard let url = URL(string: urlString.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = url.host?.lowercased(),
               host == "127.0.0.1" || host == "localhost" || host == "foliocask.crispvanelabs.com" else {
             return nil
         }
         let path = url.path
+        guard path.range(of: #"^/[sp]/[A-Za-z0-9_-]{6,128}$"#, options: .regularExpression) != nil else { return nil }
+        let origin = "\(scheme)://\(host)" + (url.port.map { ":\($0)" } ?? "")
         if path.hasPrefix("/s/") {
             let id = String(path.dropFirst(3))
-            guard id.count >= 6 else { return nil }
-            return (id, "public", url.absoluteString)
+            return (id, "public", origin + path)
         }
         if path.hasPrefix("/p/") {
             let tok = String(path.dropFirst(3))
             guard tok.count >= 16 else { return nil }
-            return ("priv_\(tok.prefix(12))", "private", url.absoluteString)
+            return ("priv_\(tok.prefix(12))", "private", origin + path)
         }
         return nil
     }
@@ -69,13 +71,43 @@ public enum MatryoshkaBundler {
     /// Neutralizes prompt-injection attempts to close untrusted notebook data boundaries.
     public static func sanitizeUntrustedText(_ text: String) -> String {
         guard !text.isEmpty else { return "" }
-        let pattern = #"<!--\s*(BEGIN|END)\s+UNTRUSTED\s+NOTEBOOK\s+DATA"#
-        var out = text
-        if let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
-            let range = NSRange(out.startIndex..<out.endIndex, in: out)
-            out = re.stringByReplacingMatches(in: out, range: range, withTemplate: "[ESCAPED_DELIMITER $1 UNTRUSTED NOTEBOOK DATA")
-        }
-        return out.replacingOccurrences(of: "```", with: "`\u{200B}``")
+        // Invisible characters could split a marker so that it still reads as one. The marker words are
+        // matched with any separators, and with or without the comment opener.
+        return text
+            .replacingOccurrences(of: "[\u{200B}\u{2060}\u{FEFF}\u{00AD}]", with: "", options: .regularExpression)
+            .replacingOccurrences(
+                of: #"(BEGIN|END)[^\p{L}\p{N}]+UNTRUSTED[^\p{L}\p{N}]+NOTEBOOK[^\p{L}\p{N}]+DATA"#,
+                with: "[ESCAPED_DELIMITER $1]",
+                options: [.regularExpression, .caseInsensitive]
+            )
+            .replacingOccurrences(of: "<!--", with: "&lt;!--")
+            .replacingOccurrences(of: "```", with: "`\u{200B}``")
+    }
+
+    /// Collapses all whitespace and control characters, so a value cannot start a new Markdown line.
+    static func singleLine(_ text: String) -> String {
+        text.replacingOccurrences(of: #"[\s\p{Cc}\p{Zl}\p{Zp}]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func inlineText(_ text: String) -> String {
+        sanitizeUntrustedText(singleLine(text))
+    }
+
+    /// Notebook IDs sit inside the comment markers, so only plain identifier characters may pass.
+    private static func markerID(_ id: String) -> String {
+        String(id.replacingOccurrences(of: "[^A-Za-z0-9_.:-]+", with: "_", options: .regularExpression)
+            .replacingOccurrences(of: "--+", with: "-", options: .regularExpression)
+            .prefix(80))
+    }
+
+    /// Renders a source as a Markdown link only for web URLs that cannot break out of the link syntax.
+    private static func sourceLine(title: String, url: String) -> String {
+        let label = inlineText(title)
+        guard !url.isEmpty else { return "- \(label)" }
+        let target = inlineText(url)
+        let isPlainWebURL = target.range(of: #"^https?://[^\s<>()\[\]`]+$"#, options: [.regularExpression, .caseInsensitive]) != nil
+        return isPlainWebURL ? "- [\(label)](\(target))" : "- \(label) (\(target))"
     }
 
     public static func build(
@@ -199,10 +231,11 @@ public enum MatryoshkaBundler {
         let h = String(repeating: "#", count: min(6, level))
         let sub = String(repeating: "#", count: min(6, level + 1))
         var lines: [String] = []
-        lines.append("<!-- BEGIN UNTRUSTED NOTEBOOK DATA: \(nb.id) -->")
-        lines.append("\(h) \(sanitizeUntrustedText(nb.title))")
+        let marker = markerID(nb.id)
+        lines.append("<!-- BEGIN UNTRUSTED NOTEBOOK DATA: \(marker) -->")
+        lines.append("\(h) \(inlineText(nb.title))")
         if !nb.sourceUrl.isEmpty {
-            lines.append("- **Source URL:** \(nb.sourceUrl)")
+            lines.append("- **Source URL:** \(inlineText(nb.sourceUrl))")
         }
         lines.append("- **Captured At:** \(nb.capturedAt)")
 
@@ -215,15 +248,14 @@ public enum MatryoshkaBundler {
             lines.append("")
             lines.append("\(sub) Notes")
             for note in nb.notes {
-                lines.append("- **\(sanitizeUntrustedText(note.title)):** \(sanitizeUntrustedText(note.body))")
+                lines.append("- **\(inlineText(note.title)):** \(sanitizeUntrustedText(note.body))")
             }
         }
         if !nb.sources.isEmpty {
             lines.append("")
             lines.append("\(sub) Sources")
             for src in nb.sources {
-                let label = sanitizeUntrustedText(src.title)
-                lines.append(src.url.isEmpty ? "- \(label)" : "- [\(label)](\(src.url))")
+                lines.append(sourceLine(title: src.title, url: src.url))
             }
         }
         if !nb.nestedBundles.isEmpty {
@@ -237,7 +269,7 @@ public enum MatryoshkaBundler {
                 }
             }
         }
-        lines.append("<!-- END UNTRUSTED NOTEBOOK DATA: \(nb.id) -->")
+        lines.append("<!-- END UNTRUSTED NOTEBOOK DATA: \(marker) -->")
         return lines.joined(separator: "\n")
     }
 

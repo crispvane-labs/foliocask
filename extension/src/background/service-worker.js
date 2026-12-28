@@ -98,6 +98,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'GET_OR_CREATE_OWNER_TOKEN') {
+    // Content scripts share a process with the web page, so only extension pages may see the key.
+    if (!sender?.url?.startsWith(chrome.runtime.getURL(''))) {
+      sendResponse({ ok: false, error: 'Not allowed.' });
+      return;
+    }
     getOrCreateOwnerToken()
       .then((token) => sendResponse({ ok: true, token }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));

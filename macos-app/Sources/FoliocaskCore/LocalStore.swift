@@ -16,9 +16,8 @@ public final class LocalNotebookStore: Sendable {
     }
 
     public func loadNotebooks(seedIfMissing: Bool = true) -> [NotebookItem] {
-        if let data = try? Data(contentsOf: notebooksFileURL),
-           let decoded = try? JSONDecoder().decode([NotebookItem].self, from: data) {
-            return decoded
+        if let stored = JSONFileStorage.load([NotebookItem].self, from: notebooksFileURL) {
+            return stored
         }
         if seedIfMissing {
             let seeded = Self.defaultStarterNotebooks()
@@ -29,11 +28,19 @@ public final class LocalNotebookStore: Sendable {
     }
 
     public func saveNotebooks(_ notebooks: [NotebookItem]) throws {
-        try FileManager.default.createDirectory(at: baseDirectory, withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(notebooks)
-        try data.write(to: notebooksFileURL, options: .atomic)
+        try JSONFileStorage.save(notebooks, to: notebooksFileURL)
+    }
+
+    /// Gives imported items a fresh ID when theirs is already used, so rows never share a selection.
+    public static func withUniqueIDs(_ items: [NotebookItem], existing: [NotebookItem]) -> [NotebookItem] {
+        var used = Set(existing.map(\.id))
+        return items.map { item in
+            guard !used.insert(item.id).inserted else { return item }
+            var copy = item
+            copy.id = "nb_\(UUID().uuidString.lowercased())"
+            used.insert(copy.id)
+            return copy
+        }
     }
 
     /// Import a local .md, .txt, .html, or .json file into one or more NotebookItems.
@@ -50,16 +57,18 @@ public final class LocalNotebookStore: Sendable {
             }
         }
 
-        let rawText = String(data: data, encoding: .utf8) ?? ""
+        guard let rawText = String(data: data, encoding: .utf8) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding)
+        }
         let title = url.deletingPathExtension().lastPathComponent
         let summary = String(rawText.prefix(240)).replacingOccurrences(of: "\n", with: " ")
+        // The file's own path is left out: it contains the account name and would travel with shared bundles.
         return [
             NotebookItem(
                 title: title,
-                sourceUrl: url.absoluteString,
                 summary: summary,
                 notes: [NotebookNote(title: "Imported Content", body: rawText)],
-                sources: [NotebookSource(title: url.lastPathComponent, url: url.absoluteString, type: ext.isEmpty ? "file" : ext)],
+                sources: [NotebookSource(title: url.lastPathComponent, url: "", type: ext.isEmpty ? "file" : ext)],
                 tags: ["imported"]
             )
         ]

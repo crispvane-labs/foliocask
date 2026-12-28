@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 public enum BrowserSyncError: LocalizedError, Equatable {
@@ -41,86 +42,97 @@ public enum BrowserNotebookBridge {
     public static func chromeAppleScript(jsSource: String = GoogleNotebookSyncParser.domExtractionScript) -> String {
         let escapedJS = escapeForAppleScript(jsSource)
         return """
-        tell application "System Events"
-            if not (exists process "Google Chrome") then return "__NOT_RUNNING__"
-        end tell
+        with timeout of 30 seconds
         tell application "Google Chrome"
             repeat with w in windows
                 repeat with t in tabs of w
                     set tabURL to URL of t
-                    if tabURL contains "notebook.google.com" then
+                    if tabURL is not missing value and tabURL starts with "https://notebook.google.com/" then
                         return execute t javascript "\(escapedJS)"
                     end if
                 end repeat
             end repeat
             return "__NO_TAB__"
         end tell
+        end timeout
         """
     }
 
     public static func safariAppleScript(jsSource: String = GoogleNotebookSyncParser.domExtractionScript) -> String {
         let escapedJS = escapeForAppleScript(jsSource)
         return """
-        tell application "System Events"
-            if not (exists process "Safari") then return "__NOT_RUNNING__"
-        end tell
+        with timeout of 30 seconds
         tell application "Safari"
             repeat with w in windows
                 repeat with t in tabs of w
                     set tabURL to URL of t
-                    if tabURL contains "notebook.google.com" then
+                    if tabURL is not missing value and tabURL starts with "https://notebook.google.com/" then
                         return do JavaScript "\(escapedJS)" in t
                     end if
                 end repeat
             end repeat
             return "__NO_TAB__"
         end tell
+        end timeout
         """
     }
 
+    /// NSAppleScript may only be used on the main thread.
+    @MainActor
     public static func pullVisibleNotebooks() -> Result<[NotebookItem], BrowserSyncError> {
-        let candidates: [(name: String, source: String)] = [
-            ("Google Chrome", chromeAppleScript()),
-            ("Safari", safariAppleScript())
-        ]
+        firstUsable([
+            { pull(from: "Google Chrome", bundleID: "com.google.Chrome", source: chromeAppleScript()) },
+            { pull(from: "Safari", bundleID: "com.apple.Safari", source: safariAppleScript()) }
+        ])
+    }
 
-        var sawNotFound = false
-        for candidate in candidates {
-            var errorDict: NSDictionary?
-            guard let script = NSAppleScript(source: candidate.source) else { continue }
-            let descriptor = script.executeAndReturnError(&errorDict)
-
-            if let err = errorDict {
-                let errNum = (err[NSAppleScript.errorNumber] as? Int) ?? 0
-                let errMsg = (err[NSAppleScript.errorMessage] as? String) ?? "Unknown AppleScript error"
-                if errNum == -1743 {
-                    return .failure(.automationPermissionDenied)
-                }
-                if errMsg.localizedCaseInsensitiveContains("Allow JavaScript from Apple Events")
-                    || errMsg.localizedCaseInsensitiveContains("JavaScript through AppleScript is turned off") {
-                    return .failure(.appleEventsJavaScriptDisabled(browser: candidate.name))
-                }
-                // If browser not running or another browser might have it, keep checking next
-                continue
-            }
-
-            let raw = descriptor.stringValue ?? ""
-            if raw == "__NOT_RUNNING__" || raw == "__NO_TAB__" || raw.isEmpty {
-                sawNotFound = true
-                continue
-            }
-
-            do {
-                let parsed = try GoogleNotebookSyncParser.parse(jsonString: raw)
-                if parsed.isEmpty {
-                    return .failure(.emptyExtraction)
-                }
-                return .success(parsed)
-            } catch {
-                return .failure(.scriptFailure(error.localizedDescription))
+    /// Returns the first success. Otherwise reports the first problem that is more specific than "no tab found".
+    @MainActor
+    static func firstUsable(
+        _ attempts: [@MainActor () -> Result<[NotebookItem], BrowserSyncError>]
+    ) -> Result<[NotebookItem], BrowserSyncError> {
+        var problem = BrowserSyncError.noMatchingTabFound
+        for attempt in attempts {
+            switch attempt() {
+            case .success(let items):
+                return .success(items)
+            case .failure(let error):
+                if problem == .noMatchingTabFound { problem = error }
             }
         }
+        return .failure(problem)
+    }
 
-        return .failure(sawNotFound ? .noMatchingTabFound : .noMatchingTabFound)
+    @MainActor
+    private static func pull(from browser: String, bundleID: String, source: String) -> Result<[NotebookItem], BrowserSyncError> {
+        // Checked here because running the script would launch the browser, or ask where it is if not installed.
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty else {
+            return .failure(.noMatchingTabFound)
+        }
+        guard let script = NSAppleScript(source: source) else {
+            return .failure(.scriptFailure("The \(browser) script could not be created."))
+        }
+        var errorDict: NSDictionary?
+        let raw = script.executeAndReturnError(&errorDict).stringValue ?? ""
+
+        if let err = errorDict {
+            let message = (err[NSAppleScript.errorMessage] as? String) ?? "Unknown AppleScript error"
+            if (err[NSAppleScript.errorNumber] as? Int) == -1743 {
+                return .failure(.automationPermissionDenied)
+            }
+            if message.localizedCaseInsensitiveContains("Allow JavaScript from Apple Events")
+                || message.localizedCaseInsensitiveContains("JavaScript through AppleScript is turned off") {
+                return .failure(.appleEventsJavaScriptDisabled(browser: browser))
+            }
+            return .failure(.scriptFailure("\(browser): \(message)"))
+        }
+        guard raw != "__NO_TAB__" else { return .failure(.noMatchingTabFound) }
+        guard !raw.isEmpty else { return .failure(.emptyExtraction) }
+        do {
+            let parsed = try GoogleNotebookSyncParser.parse(jsonString: raw)
+            return parsed.isEmpty ? .failure(.emptyExtraction) : .success(parsed)
+        } catch {
+            return .failure(.scriptFailure(error.localizedDescription))
+        }
     }
 }

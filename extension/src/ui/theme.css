@@ -53,6 +53,11 @@
   }
 }
 
+/* Component rules such as display:flex would otherwise override the hidden attribute. */
+[hidden] {
+  display: none !important;
+}
+
 .fc-surface {
   background-color: var(--fc-bg);
   color: var(--fc-fg);
@@ -101,6 +106,14 @@
   content: "✓ ";
 }
 
+/* A dashed outline, because fading the button would produce grey text. */
+.fc-btn:disabled {
+  background-color: var(--fc-bg);
+  color: var(--fc-fg);
+  border: 2px dashed var(--fc-border);
+  cursor: not-allowed;
+}
+
 .fc-input {
   background-color: var(--fc-bg);
   color: var(--fc-fg);
@@ -112,7 +125,7 @@
 
 .fc-input::placeholder {
   color: var(--fc-fg);
-  opacity: 0.72;
+  opacity: 1;
 }
 
 .fc-checkbox {

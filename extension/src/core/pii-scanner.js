@@ -35,7 +35,7 @@ const PATTERNS = [
     type: 'local_path',
     severity: 'pii',
     replacement: '[REDACTED_PATH]',
-    regex: /(?:\/Users\/[A-Za-z0-9._-]+(?:\/[^\s"'<>|)]*)*|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+(?:\\[^\s"'<>|)]*)*)/g
+    regex: /(?:\/(?:Users|home)\/[A-Za-z0-9._-]+(?:\/[^\s"'<>|)]*)*|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+(?:\\[^\s"'<>|)]*)*)/g
   },
   {
     type: 'email',
@@ -107,6 +107,11 @@ export function scanBundleForPii(bundleOrNotebooks) {
 
     scanTextField(nb?.title, { ...baseCtx, field: 'title' }, findings);
     scanTextField(nb?.summary, { ...baseCtx, field: 'summary' }, findings);
+    scanTextField(nb?.url, { ...baseCtx, field: 'url' }, findings);
+    scanTextField(nb?.sourceUrl, { ...baseCtx, field: 'sourceUrl' }, findings);
+    if (Array.isArray(nb?.tags)) {
+      nb.tags.forEach((tag, idx) => scanTextField(tag, { ...baseCtx, field: `tags[${idx}]` }, findings));
+    }
 
     if (Array.isArray(nb?.notes)) {
       nb.notes.forEach((n, idx) => {
@@ -141,7 +146,7 @@ export function scanBundleForPii(bundleOrNotebooks) {
   };
 }
 
-function redactText(text, allowedTypes) {
+export function redactText(text, allowedTypes = null) {
   if (typeof text !== 'string' || !text) return text;
   let result = text;
   for (const rule of PATTERNS) {
@@ -166,8 +171,10 @@ export function redactBundlePii(bundleOrNotebooks, options = {}) {
       : [];
 
   for (const nb of notebooks) {
-    if (typeof nb.title === 'string') nb.title = redactText(nb.title, allowedTypes);
-    if (typeof nb.summary === 'string') nb.summary = redactText(nb.summary, allowedTypes);
+    for (const field of ['title', 'summary', 'url', 'sourceUrl']) {
+      if (typeof nb[field] === 'string') nb[field] = redactText(nb[field], allowedTypes);
+    }
+    if (Array.isArray(nb.tags)) nb.tags = nb.tags.map((tag) => redactText(tag, allowedTypes));
     if (Array.isArray(nb.notes)) {
       nb.notes = nb.notes.map((n) => {
         if (typeof n === 'string') return redactText(n, allowedTypes);

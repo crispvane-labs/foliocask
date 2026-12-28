@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 
@@ -12,9 +13,16 @@ public final class LoopbackServer: @unchecked Sendable {
     private let lock = NSLock()
     private var _port: UInt16 = 0
     private var _isRunning = false
+    private var _onNotebooksSynced: (@Sendable ([NotebookItem]) -> Void)?
+
+    /// A client that has not finished its request by then is disconnected.
+    private static let requestTimeout: TimeInterval = 15
 
     public let syncToken: String
-    public var onNotebooksSynced: (@Sendable ([NotebookItem]) -> Void)?
+    public var onNotebooksSynced: (@Sendable ([NotebookItem]) -> Void)? {
+        get { lock.withLock { _onNotebooksSynced } }
+        set { lock.withLock { _onNotebooksSynced = newValue } }
+    }
 
     public init(store: LocalLinkStore, syncToken: String = CryptoEngine.generatePrivateToken()) {
         self.store = store
@@ -40,7 +48,10 @@ public final class LoopbackServer: @unchecked Sendable {
 
     public func start(preferredPort: UInt16 = 48291, onReady: (@Sendable (UInt16) -> Void)? = nil) throws {
         stop()
+        try listen(on: preferredPort, onReady: onReady)
+    }
 
+    private func listen(on preferredPort: UInt16, onReady: (@Sendable (UInt16) -> Void)?) throws {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
         let nwPort: NWEndpoint.Port = preferredPort == 0 ? .any : (NWEndpoint.Port(rawValue: preferredPort) ?? .any)
@@ -48,8 +59,9 @@ public final class LoopbackServer: @unchecked Sendable {
         params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: nwPort)
 
         let newListener = try NWListener(using: params)
-        newListener.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
+        newListener.stateUpdateHandler = { [weak self, weak newListener] state in
+            // Ignore late events from a listener that stop() or a restart has already replaced.
+            guard let self, let newListener, self.lock.withLock({ self.listener === newListener }) else { return }
             switch state {
             case .ready:
                 let boundPort = newListener.port?.rawValue ?? preferredPort
@@ -58,10 +70,19 @@ public final class LoopbackServer: @unchecked Sendable {
                 self._isRunning = true
                 self.lock.unlock()
                 onReady?(boundPort)
-            case .failed, .cancelled:
-                self.lock.lock()
-                self._isRunning = false
-                self.lock.unlock()
+            case .failed:
+                self.lock.withLock {
+                    self._isRunning = false
+                    self._port = 0
+                    self.listener = nil
+                }
+                newListener.cancel()
+                // Another process owns the preferred port: serve from any free loopback port instead.
+                if preferredPort != 0 {
+                    try? self.listen(on: 0, onReady: onReady)
+                }
+            case .cancelled:
+                self.lock.withLock { self._isRunning = false }
             default:
                 break
             }
@@ -71,17 +92,20 @@ public final class LoopbackServer: @unchecked Sendable {
             self?.handleConnection(connection)
         }
 
-        self.listener = newListener
+        lock.withLock { listener = newListener }
         newListener.start(queue: queue)
     }
 
     public func stop() {
-        listener?.cancel()
-        listener = nil
-        lock.lock()
-        _isRunning = false
-        _port = 0
-        lock.unlock()
+        let current = lock.withLock {
+            defer {
+                listener = nil
+                _isRunning = false
+                _port = 0
+            }
+            return listener
+        }
+        current?.cancel()
     }
 
     /// Pure request dispatcher (100% unit-testable without opening a socket).
@@ -93,7 +117,10 @@ public final class LoopbackServer: @unchecked Sendable {
     ) -> LoopbackHTTPResponse {
         let upperMethod = method.uppercased()
         let origin = headers["origin"] ?? ""
-        let cors = Self.localCORSHeaders(for: origin)
+        if let host = headers["host"], !HTTPRequestParser.isLoopbackHost(host) {
+            return Self.errorResponse(status: 403, reason: "Forbidden")
+        }
+        let cors = LocalLinkStore.securityHeaders.merging(Self.localCORSHeaders(for: origin)) { $1 }
 
         if upperMethod == "OPTIONS" {
             return LoopbackHTTPResponse(
@@ -106,13 +133,14 @@ public final class LoopbackServer: @unchecked Sendable {
         }
 
         let comps = URLComponents(string: "http://127.0.0.1\(target)")
-        let path = comps?.path ?? "/"
+        let path = comps?.path ?? ""
 
         if path == "/api/local-sync" && upperMethod == "POST" {
             let queryToken = comps?.queryItems?.first(where: { $0.name == "token" })?.value ?? ""
             let headerToken = headers["x-foliocask-sync-token"] ?? ""
-            let provided = !queryToken.isEmpty ? queryToken : headerToken
-            guard provided == syncToken else {
+            let provided = headerToken.isEmpty ? queryToken : headerToken
+            // Digest comparison is constant-time, unlike String ==.
+            guard SHA256.hash(data: Data(provided.utf8)) == SHA256.hash(data: Data(syncToken.utf8)) else {
                 return LoopbackHTTPResponse(
                     statusCode: 401,
                     reasonPhrase: "Unauthorized",
@@ -152,7 +180,7 @@ public final class LoopbackServer: @unchecked Sendable {
     private static func localCORSHeaders(for origin: String) -> [String: String] {
         let allowed = origin == "https://notebook.google.com"
             || origin.hasPrefix("chrome-extension://")
-            || origin.hasPrefix("http://127.0.0.1")
+            || (origin.hasPrefix("http://") && HTTPRequestParser.isLoopbackHost(String(origin.dropFirst(7))))
         guard allowed else { return [:] }
         return [
             "Access-Control-Allow-Origin": origin,
@@ -162,34 +190,52 @@ public final class LoopbackServer: @unchecked Sendable {
         ]
     }
 
+    private static func errorResponse(status: Int, reason: String) -> LoopbackHTTPResponse {
+        LoopbackHTTPResponse(
+            statusCode: status,
+            reasonPhrase: reason,
+            contentType: "text/plain; charset=utf-8",
+            headers: LocalLinkStore.securityHeaders,
+            body: "\(reason)."
+        )
+    }
+
     private func handleConnection(_ connection: NWConnection) {
         connection.start(queue: queue)
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 262_144) { [weak self] data, _, _, _ in
-            guard let self, let data, let rawRequest = String(data: data, encoding: .utf8) else {
+        queue.asyncAfter(deadline: .now() + Self.requestTimeout) { [weak connection] in
+            connection?.cancel()
+        }
+        receiveRequest(on: connection, buffered: Data())
+    }
+
+    /// TCP delivers a request in arbitrary pieces, so keep reading until it is complete.
+    private func receiveRequest(on connection: NWConnection, buffered: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 262_144) { [weak self] data, _, isComplete, error in
+            guard let self, error == nil else {
                 connection.cancel()
                 return
             }
+            var buffer = buffered
+            if let data { buffer.append(data) }
 
-            let parts = rawRequest.components(separatedBy: "\r\n\r\n")
-            let head = parts.first ?? ""
-            let body = parts.dropFirst().joined(separator: "\r\n\r\n")
-            let lines = head.components(separatedBy: "\r\n")
-            let requestLine = lines.first?.split(separator: " ") ?? []
-            let method = requestLine.count >= 1 ? String(requestLine[0]) : "GET"
-            let target = requestLine.count >= 2 ? String(requestLine[1]) : "/"
-
-            var headerMap: [String: String] = [:]
-            for line in lines.dropFirst() {
-                if let idx = line.firstIndex(of: ":") {
-                    let k = String(line[..<idx]).trimmingCharacters(in: .whitespaces).lowercased()
-                    let v = String(line[line.index(after: idx)...]).trimmingCharacters(in: .whitespaces)
-                    headerMap[k] = v
-                }
+            let response: LoopbackHTTPResponse
+            switch HTTPRequestParser.parse(buffer) {
+            case .needMoreData where !isComplete:
+                self.receiveRequest(on: connection, buffered: buffer)
+                return
+            case .needMoreData:
+                response = Self.errorResponse(status: 400, reason: "Bad Request")
+            case .rejected(let status, let reason):
+                response = Self.errorResponse(status: status, reason: reason)
+            case .complete(let request):
+                response = self.dispatchRequest(
+                    method: request.method,
+                    target: request.target,
+                    headers: request.headers,
+                    body: request.body
+                )
             }
-
-            let response = self.dispatchRequest(method: method, target: target, headers: headerMap, body: body)
-            let payload = response.serializeHTTP()
-            connection.send(content: payload, completion: .contentProcessed { _ in
+            connection.send(content: response.serializeHTTP(), completion: .contentProcessed { _ in
                 connection.cancel()
             })
         }

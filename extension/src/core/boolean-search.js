@@ -10,6 +10,10 @@
  *   - Structured Field Qualifiers: title:, source:, note:, tag:, nested:true|false, date:>=YYYY-MM-DD (also <=, >, <, =)
  */
 
+/** Longer queries are cut here, which also bounds parser and evaluator recursion. */
+const MAX_TOKENS = 500;
+
+const WORD_FIELDS = new Set(['title', 'source', 'note', 'tag']);
 const KNOWN_FIELDS = new Set(['title', 'source', 'note', 'tag', 'nested', 'date']);
 
 /**
@@ -17,12 +21,17 @@ const KNOWN_FIELDS = new Set(['title', 'source', 'note', 'tag', 'nested', 'date'
  * Never throws on malformed input; returns { tokens, warnings }.
  */
 export function tokenizeQuery(rawQuery) {
-  const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
+  // Web pages and macOS often turn straight quotes into curly ones.
+  const query = typeof rawQuery === 'string' ? rawQuery.replace(/[\u201c\u201d\u201e]/g, '"').trim() : '';
   const tokens = [];
   const warnings = [];
   let i = 0;
 
   while (i < query.length) {
+    if (tokens.length >= MAX_TOKENS) {
+      warnings.push(`Query is too long; only the first ${MAX_TOKENS} terms were used.`);
+      break;
+    }
     const ch = query[i];
 
     // Skip whitespace
@@ -66,7 +75,7 @@ export function tokenizeQuery(rawQuery) {
       if (!closed) {
         warnings.push('Unclosed quotation mark; treated remainder of query as phrase.');
       }
-      if (phrase.length > 0) {
+      if (phraseWords(phrase).length > 0) {
         tokens.push({ type: 'PHRASE', value: phrase });
       }
       i = closed ? end + 1 : query.length;
@@ -95,6 +104,11 @@ export function tokenizeQuery(rawQuery) {
       if (KNOWN_FIELDS.has(maybeField)) {
         let fieldVal = word.slice(colonIdx + 1);
         let isPhrase = false;
+        const isWordField = WORD_FIELDS.has(maybeField);
+        if (isWordField && !fieldVal && query[i] === '(') {
+          tokens.push({ type: 'SCOPE', field: maybeField, value: `${maybeField}:` });
+          continue;
+        }
         if (!fieldVal && i < query.length && query[i] === '"') {
           const pStart = i + 1;
           let pEnd = pStart;
@@ -113,10 +127,13 @@ export function tokenizeQuery(rawQuery) {
           }
           i = closed ? pEnd + 1 : query.length;
         }
-        if (fieldVal.length > 0) {
+        if (isWordField && !isPhrase) isPhrase = !isPlainTerm(fieldVal);
+        if (fieldVal && (!isWordField || !isPhrase || phraseWords(fieldVal).length > 0)) {
           tokens.push({ type: 'FIELD', field: maybeField, value: fieldVal, isPhrase });
-          continue;
+        } else {
+          warnings.push(`Ignored ${maybeField}: because it has no value.`);
         }
+        continue;
       }
     }
 
@@ -146,7 +163,14 @@ export function tokenizeQuery(rawQuery) {
       continue;
     }
 
-    tokens.push({ type: 'TERM', value: word });
+    if (isPlainTerm(word)) {
+      tokens.push({ type: 'TERM', value: word });
+    } else if (phraseWords(word).length > 0) {
+      // Punctuation splits a term; its parts must then appear together, like a phrase.
+      tokens.push({ type: 'PHRASE', value: word });
+    } else {
+      warnings.push(`Ignored "${word}" because it contains no letters or digits.`);
+    }
   }
 
   return { tokens, warnings };
@@ -185,6 +209,7 @@ export function parseQuery(rawQuery) {
       tok.type === 'TERM' ||
       tok.type === 'PHRASE' ||
       tok.type === 'FIELD' ||
+      tok.type === 'SCOPE' ||
       tok.type === 'LPAREN' ||
       tok.type === 'NOT'
     );
@@ -309,6 +334,12 @@ export function parseQuery(rawQuery) {
       return { type: 'FIELD', field: tok.field, value: tok.value, isPhrase: tok.isPhrase };
     }
 
+    if (tok.type === 'SCOPE') {
+      consume();
+      const inner = parsePrimary();
+      return inner && { type: 'SCOPED', field: tok.field, inner };
+    }
+
     // Stray binary operator at primary position
     consume();
     warnings.push(`Unexpected operator "${tok.value}" ignored.`);
@@ -335,18 +366,33 @@ function isProximityLeaf(node) {
  *   # -> 0 or 1 word character (MIT Libraries variant spelling wildcard, e.g. colo#r)
  */
 function wildcardToRegex(pattern) {
-  const escaped = pattern.toLowerCase().replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  const escaped = normalizeText(pattern).replace(/[.+^${}()|[\]\\]/g, '\\$&');
   const regexStr = escaped
-    .replace(/\*/g, '[\\p{L}\\p{N}_-]*')
-    .replace(/\?/g, '[\\p{L}\\p{N}_-]')
-    .replace(/#/g, '[\\p{L}\\p{N}_-]?');
+    .replace(/\*/g, '[\\p{L}\\p{M}\\p{N}_-]*')
+    .replace(/\?/g, '[\\p{L}\\p{M}\\p{N}_-]')
+    .replace(/#/g, '[\\p{L}\\p{M}\\p{N}_-]?');
   return new RegExp(`^${regexStr}$`, 'u');
+}
+
+/** Lowercase and compose, so "é" matches however it was typed. */
+function normalizeText(text) {
+  return text.toLowerCase().normalize('NFC');
 }
 
 function extractWords(text) {
   if (typeof text !== 'string' || !text) return [];
-  const matches = text.toLowerCase().match(/[\p{L}\p{N}_-]+/gu);
-  return matches || [];
+  return normalizeText(text).match(/[\p{L}\p{M}\p{N}_-]+/gu) || [];
+}
+
+/** Words of a phrase, keeping wildcards. A "?" that ends a word is punctuation here, not a wildcard. */
+function phraseWords(phrase) {
+  return (normalizeText(phrase).match(/[\p{L}\p{M}\p{N}_*?#-]+/gu) || [])
+    .map((w) => w.replace(/\?+$/, ''))
+    .filter((w) => /[^-]/.test(w));
+}
+
+function isPlainTerm(word) {
+  return /^[\p{L}\p{M}\p{N}_*?#-]+$/u.test(normalizeText(word)) && /[^-]/.test(word);
 }
 
 function matchTermInWords(pattern, words) {
@@ -355,29 +401,13 @@ function matchTermInWords(pattern, words) {
     const re = wildcardToRegex(pattern);
     return words.some((w) => re.test(w));
   }
-  const needle = pattern.toLowerCase();
+  const needle = normalizeText(pattern);
   // Match exact word or substring for convenience with hyphenated/compound terms
   return words.some((w) => w === needle || w.includes(needle));
 }
 
 function matchPhraseInWords(phrase, words) {
-  const phraseWords = extractWords(phrase);
-  if (phraseWords.length === 0 || words.length < phraseWords.length) return false;
-
-  const regexes = phraseWords.map((pw) => (/[*?#]/.test(pw) ? wildcardToRegex(pw) : null));
-
-  for (let i = 0; i <= words.length - phraseWords.length; i += 1) {
-    let matched = true;
-    for (let j = 0; j < phraseWords.length; j += 1) {
-      const re = regexes[j];
-      if (re ? !re.test(words[i + j]) : words[i + j] !== phraseWords[j]) {
-        matched = false;
-        break;
-      }
-    }
-    if (matched) return true;
-  }
-  return false;
+  return findLeafSpans({ type: 'PHRASE', value: phrase }, words).length > 0;
 }
 
 function findLeafSpans(node, words) {
@@ -385,27 +415,27 @@ function findLeafSpans(node, words) {
   if (node.type === 'TERM') {
     const hasWildcard = /[*?#]/.test(node.value);
     const re = hasWildcard ? wildcardToRegex(node.value) : null;
-    const needle = node.value.toLowerCase();
+    const needle = normalizeText(node.value);
     for (let i = 0; i < words.length; i += 1) {
       if (re ? re.test(words[i]) : words[i] === needle || words[i].includes(needle)) {
         spans.push({ start: i, end: i });
       }
     }
   } else if (node.type === 'PHRASE') {
-    const phraseWords = extractWords(node.value);
-    if (phraseWords.length === 0) return spans;
-    const regexes = phraseWords.map((pw) => (/[*?#]/.test(pw) ? wildcardToRegex(pw) : null));
-    for (let i = 0; i <= words.length - phraseWords.length; i += 1) {
+    const parts = phraseWords(node.value);
+    if (parts.length === 0) return spans;
+    const regexes = parts.map((pw) => (/[*?#]/.test(pw) ? wildcardToRegex(pw) : null));
+    for (let i = 0; i <= words.length - parts.length; i += 1) {
       let matched = true;
-      for (let j = 0; j < phraseWords.length; j += 1) {
+      for (let j = 0; j < parts.length; j += 1) {
         const re = regexes[j];
-        if (re ? !re.test(words[i + j]) : words[i + j] !== phraseWords[j]) {
+        if (re ? !re.test(words[i + j]) : words[i + j] !== parts[j]) {
           matched = false;
           break;
         }
       }
       if (matched) {
-        spans.push({ start: i, end: i + phraseWords.length - 1 });
+        spans.push({ start: i, end: i + parts.length - 1 });
       }
     }
   }
@@ -449,14 +479,17 @@ function matchDateField(filterValue, recordDate) {
     return true;
   }
 
-  const parsedTarget = Date.parse(targetStr);
-  if (Number.isNaN(parsedTarget)) return false;
+  // Compare at the precision that was typed: 2026 covers that whole year, 2026-12 that whole month.
+  const target = targetStr.slice(0, 10);
+  if (!/^\d{4}(-\d{2}(-\d{2})?)?$/.test(target)) return false;
+  const isIso = typeof recordDate === 'string' && /^\d{4}-\d{2}/.test(recordDate);
+  const record = (isIso ? recordDate : new Date(parsedRecord).toISOString()).slice(0, target.length);
 
-  if (op === '>=') return parsedRecord >= parsedTarget;
-  if (op === '<=') return parsedRecord <= parsedTarget;
-  if (op === '>') return parsedRecord > parsedTarget;
-  if (op === '<') return parsedRecord < parsedTarget;
-  return parsedRecord === parsedTarget;
+  if (op === '>=') return record >= target;
+  if (op === '<=') return record <= target;
+  if (op === '>') return record > target;
+  if (op === '<') return record < target;
+  return record === target;
 }
 
 function normalizeNotebook(notebook) {
@@ -498,6 +531,8 @@ function evalAst(node, norm) {
       return matchPhraseInWords(node.value, norm.allWords);
     case 'PROXIMITY':
       return matchProximity(node, norm.allWords);
+    case 'SCOPED':
+      return evalAst(node.inner, { ...norm, allWords: norm[`${node.field}Words`] });
     case 'FIELD': {
       if (node.field === 'nested') {
         const want = node.value.toLowerCase();

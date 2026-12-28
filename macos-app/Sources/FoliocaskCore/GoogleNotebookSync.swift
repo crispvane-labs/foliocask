@@ -51,7 +51,7 @@ public enum GoogleNotebookSyncParser {
           out.push({
             id: idAttr || null,
             title: title.slice(0, 180),
-            url: href || window.location.href,
+            url: href,
             summary: summary.slice(0, 500),
             updatedAt: updatedAt || null
           });
@@ -61,9 +61,10 @@ public enum GoogleNotebookSyncParser {
     })();
     """#
 
-    public static func deriveID(explicitID: String?, url: String?, title: String, fallbackIndex: Int) -> String {
+    /// IDs must be the same on every sync, whatever order the page lists notebooks in.
+    public static func deriveID(explicitID: String?, url: String?, title: String) -> String {
         if let exp = explicitID?.trimmingCharacters(in: .whitespacesAndNewlines), !exp.isEmpty {
-            return exp
+            return exp.hasPrefix("nb_") ? exp : "nb_\(exp)"
         }
         if let u = url, let range = u.range(of: #"/notebook/([A-Za-z0-9_-]+)"#, options: .regularExpression) {
             let suffix = u[range].replacingOccurrences(of: "/notebook/", with: "")
@@ -72,7 +73,41 @@ public enum GoogleNotebookSyncParser {
         let slug = title.lowercased()
             .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-        return "nb_\(slug.isEmpty ? "item" : String(slug.prefix(40)))_\(fallbackIndex)"
+        return "nb_\(slug.isEmpty ? "item" : String(slug.prefix(40)))_\(CryptoEngine.sha256Hex(title).prefix(8))"
+    }
+
+    static func isWebURL(_ text: String) -> Bool {
+        text.range(of: #"^https?://[^\s/]+"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Parses the paste box: either a JSON array, or notebook URLs / titles separated by lines.
+    /// URLs may also be separated by spaces, because a one-line field can flatten line breaks.
+    public static func parsePasted(_ text: String) throws -> [NotebookItem] {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("[") || trimmed.hasPrefix("{") {
+            return try parse(jsonString: trimmed)
+        }
+        var seen = Set<String>()
+        return trimmed.components(separatedBy: .newlines)
+            .flatMap { line -> [String] in
+                let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+                return !words.isEmpty && words.allSatisfy(isWebURL) ? words : [words.joined(separator: " ")]
+            }
+            .filter { !$0.isEmpty }
+            .compactMap { entry in
+                let isURL = isWebURL(entry)
+                let id = deriveID(explicitID: nil, url: entry, title: entry)
+                guard seen.insert(id).inserted else { return nil }
+                let title = isURL ? "Google Notebook (\(id))" : entry
+                return NotebookItem(
+                    id: id,
+                    title: title,
+                    sourceUrl: isURL ? entry : "",
+                    summary: "Added from browser session",
+                    sources: isURL ? [NotebookSource(title: title, url: entry, type: "google-notebook")] : [],
+                    tags: ["google-notebook"]
+                )
+            }
     }
 
     public static func parse(jsonString: String) throws -> [NotebookItem] {
@@ -82,11 +117,12 @@ public enum GoogleNotebookSyncParser {
         var result: [NotebookItem] = []
         let nowISO = ISO8601DateFormatter().string(from: Date())
 
-        for (idx, raw) in rawList.enumerated() {
+        for raw in rawList {
             let cleanTitle = raw.title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleanTitle.isEmpty else { continue }
-            let cleanURL = (raw.url ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let id = deriveID(explicitID: raw.id, url: cleanURL, title: cleanTitle, fallbackIndex: idx)
+            let rawURL = (raw.url ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanURL = isWebURL(rawURL) ? rawURL : ""
+            let id = deriveID(explicitID: raw.id, url: cleanURL, title: cleanTitle)
             guard !seen.contains(id) else { continue }
             seen.insert(id)
 
@@ -110,22 +146,26 @@ public enum GoogleNotebookSyncParser {
     /// and prepending new ones without duplicates.
     public static func merge(existing: [NotebookItem], synced: [NotebookItem]) -> (merged: [NotebookItem], addedCount: Int, updatedCount: Int) {
         var output = existing
+        var newItems: [NotebookItem] = []
         var added = 0
         var updated = 0
 
         for item in synced {
-            if let idx = output.firstIndex(where: { $0.id == item.id || (!item.sourceUrl.isEmpty && $0.sourceUrl == item.sourceUrl) }) {
+            // Only a URL that names one notebook identifies it; the shared landing page does not.
+            let hasOwnURL = item.sourceUrl.contains("/notebook/")
+            if let idx = output.firstIndex(where: { $0.id == item.id || (hasOwnURL && $0.sourceUrl == item.sourceUrl) }) {
                 output[idx].title = item.title
                 if !item.sourceUrl.isEmpty { output[idx].sourceUrl = item.sourceUrl }
                 if !item.summary.isEmpty { output[idx].summary = item.summary }
-                if !item.sources.isEmpty { output[idx].sources = item.sources }
+                let known = Set(output[idx].sources.map(\.url))
+                output[idx].sources += item.sources.filter { !known.contains($0.url) }
                 output[idx].updatedAt = item.updatedAt
                 updated += 1
             } else {
-                output.insert(item, at: 0)
+                newItems.append(item)
                 added += 1
             }
         }
-        return (output, added, updated)
+        return (newItems + output, added, updated)
     }
 }

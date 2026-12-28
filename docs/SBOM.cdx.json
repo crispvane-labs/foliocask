@@ -1,13 +1,13 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "version": 1,
+  "version": 2,
   "metadata": {
-    "timestamp": "2026-12-27T00:00:00Z",
+    "timestamp": "2026-12-29T00:00:00Z",
     "component": {
       "type": "application",
       "name": "foliocask",
-      "version": "0.1.0",
+      "version": "0.1.13",
       "licenses": [
         {
           "license": {
@@ -20,14 +20,20 @@
   "components": [
     {
       "type": "application",
+      "name": "foliocask-macos",
+      "version": "0.1.13",
+      "description": "Native Swift 6.4 macOS app (SwiftUI, AppKit, Network, CryptoKit, ServiceManagement — zero third-party runtime dependencies)"
+    },
+    {
+      "type": "application",
       "name": "foliocask-extension",
-      "version": "0.1.0",
+      "version": "0.1.13",
       "description": "Chrome Manifest V3 extension (zero third-party runtime dependencies)"
     },
     {
       "type": "application",
       "name": "foliocask-gateway",
-      "version": "0.1.0",
+      "version": "0.1.13",
       "description": "Cloudflare Workers + D1 + R2 edge gateway (zero third-party runtime dependencies)"
     }
   ]

@@ -53,6 +53,8 @@ public enum CryptoEngineError: LocalizedError {
 public enum CryptoEngine {
     private static let base62 = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
     private static let pbkdf2Iterations = 310_000
+    /// Bounds for envelopes read from outside: too few is weak, too many is a denial of service.
+    private static let acceptedIterations = 100_000...2_000_000
 
     public static func sha256Hex(_ input: String) -> String {
         let digest = SHA256.hash(data: Data(input.utf8))
@@ -81,8 +83,8 @@ public enum CryptoEngine {
     }
 
     public static func generatePublicID(length: Int = 12) -> String {
-        let bytes = (try? randomBytes(count: length)) ?? Data((0..<length).map { _ in UInt8.random(in: 0...255) })
-        return String(bytes.map { base62[Int($0) % base62.count] })
+        // randomElement() draws from the system CSPRNG without modulo bias.
+        String((0..<length).map { _ in base62.randomElement()! })
     }
 
     /// 256-bit cryptographically random URL-safe capability token (43 chars).
@@ -134,9 +136,13 @@ public enum CryptoEngine {
 
     public static func decrypt(envelope: EncryptedEnvelope, passphrase: String) throws -> String {
         guard envelope.alg == "AES-256-GCM",
+              envelope.kdf == "PBKDF2-SHA256",
+              acceptedIterations.contains(envelope.iterations),
               let salt = dataFromBase64URL(envelope.salt),
               let iv = dataFromBase64URL(envelope.iv),
               let combined = dataFromBase64URL(envelope.ciphertext),
+              (16...64).contains(salt.count),
+              iv.count == 12,
               combined.count >= 16 else {
             throw CryptoEngineError.invalidEnvelope
         }

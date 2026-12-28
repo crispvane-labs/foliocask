@@ -6,14 +6,17 @@ MACOS_DIR=$(cd "$SCRIPT_DIR/.." && pwd)
 ROOT_DIR=$(cd "$MACOS_DIR/.." && pwd)
 OUT_DIR="$ROOT_DIR/dist/macos"
 APP_BUNDLE="$OUT_DIR/Foliocask.app"
-SCRATCH_DIR="/tmp/fc-swift-build"
+VERSION="0.1.13"
+# macOS gives each user a private TMPDIR, unlike the shared /tmp.
+CACHE_DIR="${TMPDIR:-/tmp}/foliocask-build"
+SCRATCH_DIR="$CACHE_DIR/swift"
 
 mkdir -p "$OUT_DIR"
 
 echo "Building FoliocaskApp (Release)..."
 cd "$MACOS_DIR"
-CLANG_MODULE_CACHE_PATH=/tmp/fc-clang-cache \
-SWIFT_MODULECACHE_PATH=/tmp/fc-swift-cache \
+CLANG_MODULE_CACHE_PATH="$CACHE_DIR/clang-cache" \
+SWIFT_MODULECACHE_PATH="$CACHE_DIR/swift-cache" \
 swift build -c release --disable-sandbox --scratch-path "$SCRATCH_DIR"
 
 BIN_PATH="$SCRATCH_DIR/release/FoliocaskApp"
@@ -32,7 +35,7 @@ if [ -f "$SCRIPT_DIR/make-icns.mjs" ]; then
   node "$SCRIPT_DIR/make-icns.mjs" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 fi
 
-cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
+cat > "$APP_BUNDLE/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -54,9 +57,11 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>$VERSION</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>$VERSION</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.productivity</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -74,7 +79,10 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
 </plist>
 EOF
 
-codesign --force --deep --sign - "$APP_BUNDLE"
+plutil -lint "$APP_BUNDLE/Contents/Info.plist"
+
+# The bundle has no nested code, so --deep (deprecated for signing) is not needed.
+codesign --force --sign - "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE"
 lipo -info "$APP_BUNDLE/Contents/MacOS/FoliocaskApp"
 

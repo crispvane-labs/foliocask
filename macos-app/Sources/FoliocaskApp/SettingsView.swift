@@ -14,11 +14,11 @@ public final class AppPreferences: ObservableObject {
 
     @Published public var launchAtLogin: Bool {
         didSet {
-            UserDefaults.standard.set(launchAtLogin, forKey: "fc.launchAtLogin")
-            updateLoginItem()
+            if !isRevertingLoginItem { updateLoginItem() }
             onLaunchAtLoginChanged?(launchAtLogin)
         }
     }
+    private var isRevertingLoginItem = false
 
     public var onAppearanceChanged: ((AppearanceMode) -> Void)?
     public var onLaunchAtLoginChanged: ((Bool) -> Void)?
@@ -37,7 +37,8 @@ public final class AppPreferences: ObservableObject {
         let savedAppearance = UserDefaults.standard.string(forKey: "fc.appearanceMode")
             .flatMap(AppearanceMode.init(rawValue:)) ?? .auto
         self.appearanceMode = savedAppearance
-        self.launchAtLogin = UserDefaults.standard.bool(forKey: "fc.launchAtLogin")
+        // macOS is the source of truth: the user can also change this in System Settings.
+        self.launchAtLogin = SMAppService.mainApp.status == .enabled
 
         if let data = UserDefaults.standard.data(forKey: "fc.shortcutMapping"),
            let decoded = try? JSONDecoder().decode(ShortcutMapping.self, from: data) {
@@ -62,13 +63,18 @@ public final class AppPreferences: ObservableObject {
         do {
             if launchAtLogin {
                 try SMAppService.mainApp.register()
-                loginStatusNote = "Registered to launch at macOS login."
+                loginStatusNote = SMAppService.mainApp.status == .requiresApproval
+                    ? "Allow Foliocask in System Settings → General → Login Items to finish."
+                    : "Registered to launch at macOS login."
             } else {
                 try SMAppService.mainApp.unregister()
                 loginStatusNote = "Launch at login disabled."
             }
         } catch {
-            loginStatusNote = "Launch at Login activates when running the packaged Foliocask.app bundle."
+            loginStatusNote = "Launch at login was not changed: \(error.localizedDescription)"
+            isRevertingLoginItem = true
+            launchAtLogin.toggle()
+            isRevertingLoginItem = false
         }
     }
 }

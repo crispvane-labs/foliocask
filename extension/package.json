@@ -1,6 +1,6 @@
 {
   "name": "foliocask-extension",
-  "version": "0.1.0",
+  "version": "0.1.13",
   "private": true,
   "type": "module",
   "description": "Foliocask Chrome Manifest V3 extension — Matryoshka notebook bundler and Boolean search.",

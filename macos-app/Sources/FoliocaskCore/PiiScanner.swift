@@ -52,7 +52,7 @@ public enum PiiScanner {
             type: "local_path",
             severity: "pii",
             replacement: "[REDACTED_PATH]",
-            pattern: "(?:" + "/" + #"Users/[A-Za-z0-9._-]+(?:/[^\s"'<>|)]*)*|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+(?:\\[^\s"'<>|)]*)*)"#
+            pattern: "(?:" + "/" + #"(?:Users|home)/[A-Za-z0-9._-]+(?:/[^\s"'<>|)]*)*|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+(?:\\[^\s"'<>|)]*)*)"#
         ),
         Rule(
             type: "email",
@@ -64,7 +64,7 @@ public enum PiiScanner {
             type: "phone",
             severity: "pii",
             replacement: "[REDACTED_PHONE]",
-            pattern: #"(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.-]\d{3,4}[\s.-]\d{3,4}"#
+            pattern: #"(?<!\w)(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.-]\d{3,4}[\s.-]\d{3,4}(?!\w)"#
         )
     ]
 
@@ -93,6 +93,10 @@ public enum PiiScanner {
         for nb in notebooks {
             scanField(nb.title, nb: nb, field: "title")
             scanField(nb.summary, nb: nb, field: "summary")
+            scanField(nb.sourceUrl, nb: nb, field: "sourceUrl")
+            for (idx, tag) in nb.tags.enumerated() {
+                scanField(tag, nb: nb, field: "tags[\(idx)]")
+            }
             for (idx, note) in nb.notes.enumerated() {
                 scanField(note.title, nb: nb, field: "notes[\(idx)].title")
                 scanField(note.body, nb: nb, field: "notes[\(idx)].body")
@@ -108,7 +112,7 @@ public enum PiiScanner {
         return PiiScanReport(findings: findings, totalFindings: total, hasSecrets: hasSecrets)
     }
 
-    private static func redactText(_ text: String) -> String {
+    public static func redactText(_ text: String) -> String {
         guard !text.isEmpty else { return text }
         var output = text
         for rule in rules {
@@ -124,6 +128,8 @@ public enum PiiScanner {
             var copy = nb
             copy.title = redactText(nb.title)
             copy.summary = redactText(nb.summary)
+            copy.sourceUrl = redactText(nb.sourceUrl)
+            copy.tags = nb.tags.map(redactText)
             copy.notes = nb.notes.map { NotebookNote(id: $0.id, title: redactText($0.title), body: redactText($0.body)) }
             copy.sources = nb.sources.map { NotebookSource(id: $0.id, title: redactText($0.title), url: redactText($0.url), type: $0.type) }
             return copy

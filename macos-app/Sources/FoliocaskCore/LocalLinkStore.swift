@@ -18,13 +18,21 @@ public struct LocalBundleLink: Codable, Equatable, Identifiable, Sendable {
 
     public func status(now: Date = Date()) -> String {
         if revokedAt != nil { return "revoked" }
-        if let exp = expiresAt, let expDate = ISO8601DateFormatter().date(from: exp), expDate <= now {
-            return "expired"
+        if let exp = expiresAt {
+            // An expiry that cannot be read is treated as expired, never as "no expiry".
+            guard let expDate = Self.parseISO8601(exp), expDate > now else { return "expired" }
         }
         if let max = maxReads, readCount >= max {
             return "read_limit_reached"
         }
         return "active"
+    }
+
+    private static func parseISO8601(_ text: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        if let date = formatter.date(from: text) { return date }
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: text)
     }
 }
 
@@ -72,20 +80,11 @@ public final class LocalLinkStore: @unchecked Sendable {
     }
 
     private func loadFromDisk() -> [LocalBundleLink] {
-        guard let data = try? Data(contentsOf: linksFileURL),
-              let decoded = try? JSONDecoder().decode([LocalBundleLink].self, from: data) else {
-            return []
-        }
-        return decoded
+        JSONFileStorage.load([LocalBundleLink].self, from: linksFileURL) ?? []
     }
 
     private func saveToDiskLocked() {
-        try? FileManager.default.createDirectory(at: baseDirectory, withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(links) {
-            try? data.write(to: linksFileURL, options: .atomic)
-        }
+        try? JSONFileStorage.save(links, to: linksFileURL)
     }
 
     public func listLinks() -> [LocalBundleLink] {
@@ -116,7 +115,7 @@ public final class LocalLinkStore: @unchecked Sendable {
         lines.append("| :--- | :--- | :--- | :--- | :---: | :---: | :--- |")
 
         for item in snapshot {
-            let safeTitle = item.title.replacingOccurrences(of: "|", with: "\\|")
+            let safeTitle = MatryoshkaBundler.singleLine(item.title).replacingOccurrences(of: "|", with: "\\|")
             let vis = item.visibility.uppercased() + (item.e2ee ? " + E2EE" : "")
             let status = item.status(now: now)
             let urlCell: String
@@ -201,12 +200,39 @@ public final class LocalLinkStore: @unchecked Sendable {
         return "/p/\(freshToken)"
     }
 
+    public enum InputError: LocalizedError {
+        case invalidMaxReads
+        case notEncrypted
+
+        public var errorDescription: String? {
+            switch self {
+            case .invalidMaxReads: return "Max reads must be a whole number from 1 to 100000, or blank for unlimited."
+            case .notEncrypted: return "This link has no encrypted content to decrypt."
+            }
+        }
+    }
+
+    /// Blank means unlimited. Anything that is not a valid cap is an error, never silently unlimited.
+    public static func parseMaxReads(_ text: String) throws -> Int? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return nil }
+        guard let value = Int(trimmed), (1...100_000).contains(value) else { throw InputError.invalidMaxReads }
+        return value
+    }
+
+    public func decryptMarkdown(id: String, passphrase: String) throws -> String {
+        guard let envelope = lock.withLock({ links.first(where: { $0.id == id })?.ciphertext }) else {
+            throw InputError.notEncrypted
+        }
+        return try CryptoEngine.decrypt(envelope: envelope, passphrase: passphrase)
+    }
+
     public func revokeAndDelete(id: String) {
         lock.lock()
         defer { lock.unlock() }
         if let idx = links.firstIndex(where: { $0.id == id }) {
             links[idx].revokedAt = ISO8601DateFormatter().string(from: Date())
-            links[idx].tokenHash = nil
+            // Keep the token hash so the old URL answers 410 Gone; the content itself is wiped below.
             links[idx].markdown = ""
             links[idx].bundleJSON = ""
             links[idx].ciphertext = nil
@@ -214,16 +240,14 @@ public final class LocalLinkStore: @unchecked Sendable {
         }
     }
 
-    private func defaultSecurityHeaders() -> [String: String] {
-        [
-            "X-Content-Type-Options": "nosniff",
-            "X-Frame-Options": "DENY",
-            "X-Robots-Tag": "noindex, nofollow, noarchive",
-            "Referrer-Policy": "no-referrer",
-            "Cache-Control": "private, no-store",
-            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-        ]
-    }
+    static let securityHeaders: [String: String] = [
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "X-Robots-Tag": "noindex, nofollow, noarchive",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "private, no-store",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ]
 
     public func resolveForHTTP(
         method: String,
@@ -231,7 +255,7 @@ public final class LocalLinkStore: @unchecked Sendable {
         acceptHeader: String = "",
         now: Date = Date()
     ) -> LoopbackHTTPResponse {
-        let sec = defaultSecurityHeaders()
+        let sec = Self.securityHeaders
         guard method.uppercased() == "GET" else {
             return LoopbackHTTPResponse(
                 statusCode: 405,
@@ -243,7 +267,7 @@ public final class LocalLinkStore: @unchecked Sendable {
         }
 
         let comps = URLComponents(string: "http://127.0.0.1\(rawTarget)")
-        let path = comps?.path ?? "/"
+        let path = comps?.path ?? ""
         let formatParam = comps?.queryItems?.first(where: { $0.name == "format" })?.value?.lowercased() ?? ""
         let accept = acceptHeader.lowercased()
 

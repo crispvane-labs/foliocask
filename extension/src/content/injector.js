@@ -205,6 +205,7 @@
       const existingInput = wrap.querySelector('input.fc-row-checkbox');
       if (existingInput) {
         existingInput.dataset.notebookId = notebook.id;
+        existingInput.setAttribute('aria-label', `Select notebook: ${notebook.title}`);
         return existingInput;
       }
     }
@@ -228,9 +229,10 @@
     cb.addEventListener('change', (evt) => {
       evt.stopPropagation();
       if (cb.checked) {
-        state.selectedIds.add(notebook.id);
+        // Read the ID now: the page reuses row elements for other notebooks.
+        state.selectedIds.add(cb.dataset.notebookId);
       } else {
-        state.selectedIds.delete(notebook.id);
+        state.selectedIds.delete(cb.dataset.notebookId);
       }
       renderUiState();
       syncSessionState();
@@ -356,6 +358,9 @@
         state.selectedIds = new Set(msg.payload.selectedIds);
       }
       scanAndFilter();
+      sendResponse({ ok: true });
+    } else if (msg.type === 'OPEN_SHARE_MODAL') {
+      shareBtn.click();
       sendResponse({ ok: true });
     } else if (msg.type === 'GET_PAGE_STATE') {
       scanAndFilter();

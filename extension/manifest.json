@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Foliocask",
-  "version": "0.1.0",
+  "version": "0.1.13",
   "description": "Bundle selected NotebookLM search results into expirable, revocable Matryoshka links for notebooks and AI workflows.",
   "icons": {
     "16": "src/assets/icon-16.png",

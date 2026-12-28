@@ -3,9 +3,9 @@ import SwiftUI
 import FoliocaskCore
 
 /// Default-Browser Google Sign-In & Local 127.0.0.1 Sync Window.
-/// Opens notebook.google.com / notebooklm.google.com directly in the user's default
-/// macOS browser (Chrome/Safari) so Google Passkeys work 100% natively, then receives
-/// user-authorized notebooks locally over 127.0.0.1 (never leaving the Mac).
+/// Opens https://notebook.google.com/ directly in the user's default
+/// macOS browser (Chrome/Safari) so Google Passkeys work 100% natively, then pulls
+/// visible notebooks locally over AppleScript or 127.0.0.1 (never leaving the Mac).
 public struct GoogleNotebookLoginView: View {
     @Environment(\.colorScheme) private var colorScheme
     public let loopbackBaseURL: String
@@ -41,59 +41,34 @@ public struct GoogleNotebookLoginView: View {
         pushedSuccess = false
         statusMessage = "Reading visible notebooks from your open Google Notebook browser tab..."
 
-        Task.detached(priority: .userInitiated) {
+        Task { @MainActor in
+            // Let the "Pushing" state draw first: the browser script has to run on the main thread.
+            try? await Task.sleep(for: .milliseconds(50))
             let result = BrowserNotebookBridge.pullVisibleNotebooks()
-            await MainActor.run {
-                isPushing = false
-                switch result {
-                case .success(let items):
-                    onSynced(items)
-                    pushedSuccess = true
-                    statusMessage = "Pushed \(items.count) visible notebook(s) into Foliocask!"
-                case .failure(let err):
-                    pushedSuccess = false
-                    statusMessage = err.localizedDescription
-                }
+            isPushing = false
+            switch result {
+            case .success(let items):
+                onSynced(items)
+                pushedSuccess = true
+                statusMessage = "Pushed \(items.count) visible notebook(s) into Foliocask!"
+            case .failure(let err):
+                statusMessage = err.localizedDescription
             }
         }
     }
 
     private func importPasted() {
-        let trimmed = pastedInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            statusMessage = "Paste one or more Google Notebook URLs (one per line) or JSON first."
-            return
-        }
-
-        if trimmed.hasPrefix("["), let parsed = try? GoogleNotebookSyncParser.parse(jsonString: trimmed), !parsed.isEmpty {
-            onSynced(parsed)
-            pastedInput = ""
-            statusMessage = "Imported \(parsed.count) notebook(s) from pasted JSON."
-            return
-        }
-
-        let lines = trimmed.components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-
-        var items: [NotebookItem] = []
-        for (idx, line) in lines.enumerated() {
-            let id = GoogleNotebookSyncParser.deriveID(explicitID: nil, url: line, title: line, fallbackIndex: idx)
-            let title = line.hasPrefix("http") ? "Google Notebook (\(id))" : line
-            items.append(NotebookItem(
-                id: id,
-                title: title,
-                sourceUrl: line.hasPrefix("http") ? line : "",
-                summary: "Added from browser session",
-                sources: line.hasPrefix("http") ? [NotebookSource(title: title, url: line, type: "google-notebook")] : [],
-                tags: ["google-notebook"]
-            ))
-        }
-
-        if !items.isEmpty {
+        do {
+            let items = try GoogleNotebookSyncParser.parsePasted(pastedInput)
+            guard !items.isEmpty else {
+                statusMessage = "Paste one or more Google Notebook URLs or JSON first."
+                return
+            }
             onSynced(items)
             pastedInput = ""
-            statusMessage = "Imported \(items.count) notebook link(s) into your offline library."
+            statusMessage = "Imported \(items.count) notebook(s) into your offline library."
+        } catch {
+            statusMessage = "That JSON could not be read, so nothing was imported."
         }
     }
 
@@ -150,7 +125,7 @@ public struct GoogleNotebookLoginView: View {
                     Text("Or Paste Notebook URLs / JSON Directly")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(palette.foreground)
-                    MonochromeTextField("Paste https://notebook.google.com/ URLs (one per line) or JSON...", text: $pastedInput, padding: 9)
+                    MonochromeTextField("Paste https://notebook.google.com/ URLs (separated by spaces or lines) or JSON...", text: $pastedInput, padding: 9)
                     Button("Import Pasted Notebooks") {
                         importPasted()
                     }

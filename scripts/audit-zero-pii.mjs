@@ -29,7 +29,20 @@ const FORBIDDEN_PATTERNS = [
 
 const violations = [];
 
+const SKIPPED_DIRS = new Set(['.git', '.build', '.swiftpm', 'node_modules', 'dist', '.wrangler']);
+
+/** Every file under ROOT except build caches. Used when this is an export rather than a Git checkout. */
+function walkFiles(dir = ROOT) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const abs = path.join(dir, entry.name);
+    if (entry.isDirectory()) return SKIPPED_DIRS.has(entry.name) ? [] : walkFiles(abs);
+    return entry.isFile() ? [path.relative(ROOT, abs)] : [];
+  });
+}
+
 function getTrackedAndWorkspaceFiles() {
+  // Only ROOT's own repository counts: a parent repository would list the wrong files.
+  if (!fs.existsSync(path.join(ROOT, '.git'))) return walkFiles();
   const out = execSync('git ls-files --cached --others --exclude-standard', {
     cwd: ROOT,
     encoding: 'utf8'

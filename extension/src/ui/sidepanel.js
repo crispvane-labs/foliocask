@@ -102,6 +102,11 @@ async function pushStateToActiveTab() {
   }
 }
 
+async function applySavedTheme() {
+  const { fcTheme } = await chrome.storage.local.get(['fcTheme']);
+  document.documentElement.setAttribute('data-theme', fcTheme || 'auto');
+}
+
 async function loadActiveTabState() {
   try {
     const res = await chrome.runtime.sendMessage({ type: 'GET_ACTIVE_TAB_STATE' });
@@ -143,14 +148,19 @@ selectAllEl.addEventListener('change', () => {
   pushStateToActiveTab();
 });
 
-shareBtn.addEventListener('click', () => {
-  const chosen = state.notebooks.filter((n) => state.selectedIds.has(n.id)).map((n) => n.title);
+shareBtn.addEventListener('click', async () => {
   statusEl.hidden = false;
-  if (chosen.length === 0) {
+  if (state.selectedIds.size === 0) {
     statusEl.textContent = 'Select at least one notebook before clicking Share.';
-  } else {
-    statusEl.textContent = `Ready to bundle ${chosen.length} notebook(s): ${chosen.join(' | ')}`;
+    return;
+  }
+  try {
+    await chrome.tabs.sendMessage(state.tabId, { type: 'OPEN_SHARE_MODAL' });
+    statusEl.textContent = 'Continue in the share window on the notebook page.';
+  } catch {
+    statusEl.textContent = 'Could not reach the notebook page. Reload it and try again.';
   }
 });
 
+applySavedTheme();
 loadActiveTabState();

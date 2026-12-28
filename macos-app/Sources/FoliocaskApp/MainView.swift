@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 import FoliocaskCore
 
 @MainActor
@@ -49,58 +48,18 @@ public final class LibraryViewModel: ObservableObject {
         )
     }
 
-    public func addNotebook(title: String, sourceUrl: String, summary: String, noteBody: String, tagsRaw: String) {
-        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanTitle.isEmpty else { return }
-        let tags = tagsRaw
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        let notes = noteBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? []
-            : [NotebookNote(title: "Note", body: noteBody.trimmingCharacters(in: .whitespacesAndNewlines))]
-        let sources = sourceUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? []
-            : [NotebookSource(title: cleanTitle, url: sourceUrl.trimmingCharacters(in: .whitespacesAndNewlines))]
-
-        let item = NotebookItem(
-            title: cleanTitle,
-            sourceUrl: sourceUrl.trimmingCharacters(in: .whitespacesAndNewlines),
-            summary: summary.trimmingCharacters(in: .whitespacesAndNewlines),
-            notes: notes,
-            sources: sources,
-            tags: tags
-        )
-        notebooks.insert(item, at: 0)
-        persist()
-        statusMessage = "Added notebook: \(cleanTitle)"
-    }
-
     public func deleteNotebook(id: String) {
         notebooks.removeAll { $0.id == id }
         selectedIDs.remove(id)
+        statusMessage = "Removed notebook."
         persist()
-    }
-
-    public func importFiles(urls: [URL]) {
-        var added = 0
-        for url in urls {
-            if let imported = try? store.importFile(at: url) {
-                notebooks.insert(contentsOf: imported, at: 0)
-                added += imported.count
-            }
-        }
-        if added > 0 {
-            persist()
-            statusMessage = "Imported \(added) notebook(s) offline."
-        }
     }
 
     public func mergeSyncedNotebooks(_ synced: [NotebookItem]) {
         let result = GoogleNotebookSyncParser.merge(existing: notebooks, synced: synced)
         notebooks = result.merged
-        persist()
         statusMessage = "Synced Google Notebooks: \(result.addedCount) added, \(result.updatedCount) updated."
+        persist()
     }
 
     public func selectedNotebooks() -> [NotebookItem] {
@@ -108,7 +67,11 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     private func persist() {
-        try? store.saveNotebooks(notebooks)
+        do {
+            try store.saveNotebooks(notebooks)
+        } catch {
+            statusMessage = "Your changes could not be saved: \(error.localizedDescription)"
+        }
     }
 }
 
@@ -121,13 +84,7 @@ public struct MainView: View {
     public let onOpenLinksManager: () -> Void
     public let onOpenShare: ([NotebookItem]) -> Void
 
-    @State private var showAddSheet = false
-    @State private var showFileImporter = false
-    @State private var draftTitle = ""
-    @State private var draftUrl = ""
-    @State private var draftSummary = ""
-    @State private var draftNote = ""
-    @State private var draftTags = ""
+    @State private var pendingRemoval: NotebookItem?
 
     public init(
         viewModel: LibraryViewModel,
@@ -164,10 +121,6 @@ public struct MainView: View {
                 }
                 Spacer()
                 Button("Google Login") { onOpenGoogleLogin() }
-                    .buttonStyle(MonochromeButtonStyle(isSelected: false))
-                Button("Add Notebook") { showAddSheet = true }
-                    .buttonStyle(MonochromeButtonStyle(isSelected: false))
-                Button("Import File") { showFileImporter = true }
                     .buttonStyle(MonochromeButtonStyle(isSelected: false))
                 Button("Links") { onOpenLinksManager() }
                     .buttonStyle(MonochromeButtonStyle(isSelected: false))
@@ -228,7 +181,7 @@ public struct MainView: View {
                     Text("No notebooks match your search.")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(palette.foreground)
-                    Text("Try broadening your Boolean query, or click Add Notebook / Import File.")
+                    Text("Try broadening your Boolean query, or click Google Login to sync from https://notebook.google.com/.")
                         .font(.system(size: 12))
                         .foregroundStyle(palette.foreground)
                 }
@@ -259,6 +212,7 @@ public struct MainView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Select notebook \(nb.title)")
+                                .accessibilityAddTraits(checked ? .isSelected : [])
 
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(nb.title)
@@ -274,7 +228,7 @@ public struct MainView: View {
                                 }
                                 Spacer()
                                 Button("Remove") {
-                                    viewModel.deleteNotebook(id: nb.id)
+                                    pendingRemoval = nb
                                 }
                                 .buttonStyle(MonochromeButtonStyle(isSelected: false))
                             }
@@ -294,7 +248,6 @@ public struct MainView: View {
                 }
                 .buttonStyle(MonochromeButtonStyle(isSelected: false))
                 .disabled(!paged.hasPrev)
-                .opacity(paged.hasPrev ? 1.0 : 0.4)
 
                 Spacer()
 
@@ -309,7 +262,6 @@ public struct MainView: View {
                 }
                 .buttonStyle(MonochromeButtonStyle(isSelected: false))
                 .disabled(!paged.hasNext)
-                .opacity(paged.hasNext ? 1.0 : 0.4)
             }
             .padding(.top, 6)
             .overlay(Rectangle().frame(height: 2).foregroundStyle(palette.foreground), alignment: .top)
@@ -321,49 +273,16 @@ public struct MainView: View {
             }
         }
         .padding(18)
+        .frame(minWidth: 940, maxWidth: .infinity, minHeight: 640, maxHeight: .infinity)
         .background(palette.background)
-        .frame(minWidth: 920, maxWidth: .infinity, minHeight: 640, maxHeight: .infinity)
-        .sheet(isPresented: $showAddSheet) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Add Local Notebook")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(palette.foreground)
-                MonochromeTextField("Notebook Title", text: $draftTitle, padding: 8)
-                MonochromeTextField("Notebook or Source URL (optional)", text: $draftUrl, padding: 8)
-                MonochromeTextField("Short Summary", text: $draftSummary, padding: 8)
-                MonochromeTextField("Notes / Key Excerpts", text: $draftNote, padding: 8)
-                MonochromeTextField("Tags (comma-separated, e.g. ai, research)", text: $draftTags, padding: 8)
-                HStack {
-                    Spacer()
-                    Button("Cancel") { showAddSheet = false }
-                        .buttonStyle(MonochromeButtonStyle(isSelected: false))
-                    Button("Save Notebook") {
-                        viewModel.addNotebook(
-                            title: draftTitle,
-                            sourceUrl: draftUrl,
-                            summary: draftSummary,
-                            noteBody: draftNote,
-                            tagsRaw: draftTags
-                        )
-                        draftTitle = ""; draftUrl = ""; draftSummary = ""; draftNote = ""; draftTags = ""
-                        showAddSheet = false
-                    }
-                    .buttonStyle(MonochromeButtonStyle(isSelected: false))
-                }
-            }
-            .padding(20)
-            .frame(width: 480)
-            .background(palette.background)
-            .foregroundStyle(palette.foreground)
-        }
-        .fileImporter(
-            isPresented: $showFileImporter,
-            allowedContentTypes: [.plainText, .html, .json, UTType(filenameExtension: "md") ?? .plainText],
-            allowsMultipleSelection: true
-        ) { result in
-            if case .success(let urls) = result {
-                viewModel.importFiles(urls: urls)
-            }
+        .confirmationDialog(
+            "Remove \"\(pendingRemoval?.title ?? "")\"?",
+            isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+            presenting: pendingRemoval
+        ) { nb in
+            Button("Remove", role: .destructive) { viewModel.deleteNotebook(id: nb.id) }
+        } message: { _ in
+            Text("This deletes the notebook from this Mac and cannot be undone.")
         }
     }
 }

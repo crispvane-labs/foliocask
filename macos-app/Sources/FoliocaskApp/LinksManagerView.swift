@@ -7,15 +7,19 @@ public struct LinksManagerView: View {
     @Environment(\.colorScheme) private var colorScheme
     public let linkStore: LocalLinkStore
     public let loopbackBaseURL: String
+    public let isServerRunning: Bool
 
     @State private var links: [LocalBundleLink] = []
     @State private var filterText: String = ""
     @State private var statusMessage: String = ""
     @State private var exportedSuccess: Bool = false
+    @State private var decryptingID: String?
+    @State private var passphrase: String = ""
 
-    public init(linkStore: LocalLinkStore, loopbackBaseURL: String) {
+    public init(linkStore: LocalLinkStore, loopbackBaseURL: String, isServerRunning: Bool) {
         self.linkStore = linkStore
         self.loopbackBaseURL = loopbackBaseURL
+        self.isServerRunning = isServerRunning
     }
 
     private func reload() {
@@ -39,6 +43,19 @@ public struct LinksManagerView: View {
         }
     }
 
+    private func decryptAndCopy(id: String) {
+        do {
+            let markdown = try linkStore.decryptMarkdown(id: id, passphrase: passphrase)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(markdown, forType: .string)
+            statusMessage = "Decrypted. The Markdown is on your clipboard."
+            decryptingID = nil
+        } catch {
+            statusMessage = "Could not decrypt: check the passphrase. (\(error.localizedDescription))"
+        }
+        passphrase = ""
+    }
+
     public var body: some View {
         let palette = MonochromePalette(colorScheme: colorScheme)
         let filtered = links.filter { item in
@@ -55,7 +72,7 @@ public struct LinksManagerView: View {
                     Text("Local Links Manager")
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(palette.foreground)
-                    Text("100% Offline Loopback Server: \(loopbackBaseURL)")
+                    Text(isServerRunning ? "100% Offline Loopback Server: \(loopbackBaseURL)" : "The local server is not running. Reopen Foliocask to use these links.")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(palette.foreground)
                 }
@@ -143,6 +160,14 @@ public struct LinksManagerView: View {
                                             .buttonStyle(MonochromeButtonStyle(isSelected: false))
                                         }
 
+                                        if item.e2ee {
+                                            Button("Decrypt") {
+                                                passphrase = ""
+                                                decryptingID = decryptingID == item.id ? nil : item.id
+                                            }
+                                            .buttonStyle(MonochromeButtonStyle(isSelected: decryptingID == item.id))
+                                        }
+
                                         Button("Never Expire") {
                                             linkStore.updateExpiry(id: item.id, expiresAt: nil)
                                             statusMessage = "Updated expiry to Never Expire for \(item.title)."
@@ -157,6 +182,15 @@ public struct LinksManagerView: View {
                                         }
                                         .buttonStyle(MonochromeButtonStyle(isSelected: false))
                                     }
+                                    if decryptingID == item.id {
+                                        HStack(spacing: 8) {
+                                            MonochromeSecureField("Passphrase", text: $passphrase)
+                                                .onSubmit { decryptAndCopy(id: item.id) }
+                                            Button("Copy Decrypted Markdown") { decryptAndCopy(id: item.id) }
+                                                .buttonStyle(MonochromeButtonStyle(isSelected: false))
+                                                .disabled(passphrase.isEmpty)
+                                        }
+                                    }
                                 }
                             }
                             .padding(12)
@@ -168,8 +202,8 @@ public struct LinksManagerView: View {
             }
         }
         .padding(20)
-        .background(palette.background)
         .frame(minWidth: 880, maxWidth: .infinity, minHeight: 580, maxHeight: .infinity)
+        .background(palette.background)
         .onAppear { reload() }
     }
 }

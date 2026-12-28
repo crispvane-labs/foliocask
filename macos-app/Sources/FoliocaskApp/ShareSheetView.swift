@@ -7,7 +7,8 @@ public struct ShareSheetView: View {
     @Environment(\.colorScheme) private var colorScheme
     public let notebooks: [NotebookItem]
     public let linkStore: LocalLinkStore
-    public let loopbackBaseURL: String
+    /// Nil while the loopback server is not running.
+    public let loopbackBaseURL: String?
     public let onClose: () -> Void
     public let onOpenLinksManager: () -> Void
 
@@ -30,7 +31,7 @@ public struct ShareSheetView: View {
     public init(
         notebooks: [NotebookItem],
         linkStore: LocalLinkStore,
-        loopbackBaseURL: String,
+        loopbackBaseURL: String?,
         onClose: @escaping () -> Void,
         onOpenLinksManager: @escaping () -> Void
     ) {
@@ -49,6 +50,52 @@ public struct ShareSheetView: View {
         self._redactPii = State(initialValue: report.hasSecrets)
     }
 
+    /// The title is prefilled from a notebook title, so it needs the same redaction as the content.
+    private var sharedTitle: String {
+        let title = redactPii ? PiiScanner.redactText(bundleTitle) : bundleTitle
+        return title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Foliocask Bundle" : title
+    }
+
+    private func withArtifacts(_ action: (_ markdown: String, _ html: String) -> Void) {
+        do {
+            let art = try buildArtifacts()
+            action(art.markdown, art.html)
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    private func createLink() {
+        guard let baseURL = loopbackBaseURL else {
+            statusMessage = "The local 127.0.0.1 server is not running, so no link was created. Reopen Foliocask and try again."
+            return
+        }
+        do {
+            let isPrivate = visibility == "private"
+            let maxReads = isPrivate ? try LocalLinkStore.parseMaxReads(maxReadsText) : nil
+            let art = try buildArtifacts()
+            let envelope = isPrivate && e2eeEnabled
+                ? try CryptoEngine.encrypt(plaintext: art.markdown, passphrase: passphrase)
+                : nil
+            let created = linkStore.createLink(
+                title: sharedTitle,
+                visibility: visibility,
+                e2ee: envelope != nil,
+                notebookCount: art.bundle.notebooks.count,
+                expiresAt: art.expiresAt,
+                maxReads: maxReads,
+                markdown: art.markdown,
+                bundleJSON: art.json,
+                ciphertext: envelope
+            )
+            generatedURL = "\(baseURL)\(created.sharePath)"
+            copiedLink = false
+            statusMessage = "Created local 127.0.0.1 link (\(visibility.uppercased()))."
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
     private func buildArtifacts() throws -> (bundle: MatryoshkaBundle, markdown: String, html: String, json: String, expiresAt: String?) {
         let sourceNotebooks = redactPii ? PiiScanner.redact(notebooks) : notebooks
         let expiresAt = try CryptoEngine.computeExpiryISO(preset: expiryPreset)
@@ -59,8 +106,7 @@ public struct ShareSheetView: View {
             maxDepth: maxDepth
         )
         let md = MatryoshkaBundler.renderMarkdown(built.bundle)
-        let title = bundleTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Foliocask Bundle" : bundleTitle
-        let html = MatryoshkaBundler.renderStandaloneHTML(title: title, bundle: built.bundle, markdown: md)
+        let html = MatryoshkaBundler.renderStandaloneHTML(title: sharedTitle, bundle: built.bundle, markdown: md)
         let jsonData = try JSONEncoder().encode(built.bundle)
         let jsonStr = String(data: jsonData, encoding: .utf8) ?? "{}"
         return (built.bundle, md, html, jsonStr, expiresAt)
@@ -69,7 +115,7 @@ public struct ShareSheetView: View {
     private func exportFile(extension ext: String, content: String, utType: UTType) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [utType]
-        let safeName = bundleTitle
+        let safeName = sharedTitle
             .replacingOccurrences(of: "[^A-Za-z0-9_-]+", with: "-", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
         panel.nameFieldStringValue = "\(safeName.isEmpty ? "foliocask-bundle" : safeName).\(ext)"
@@ -183,6 +229,9 @@ public struct ShareSheetView: View {
 
                         if e2eeEnabled {
                             MonochromeSecureField("Passphrase (min 8 chars)", text: $passphrase)
+                            Text("Encrypts the 127.0.0.1 link only. Exported files and copied Markdown are not encrypted. To read an encrypted link, open Links and choose Decrypt.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.foreground)
                         }
                     }
                     .padding(12)
@@ -195,52 +244,27 @@ public struct ShareSheetView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(palette.foreground)
                     HStack(spacing: 8) {
-                        Button("Create 127.0.0.1 Link") {
-                            do {
-                                let art = try buildArtifacts()
-                                var envelope: EncryptedEnvelope? = nil
-                                if e2eeEnabled && visibility == "private" {
-                                    envelope = try CryptoEngine.encrypt(plaintext: art.markdown, passphrase: passphrase)
-                                }
-                                let maxReads = Int(maxReadsText.trimmingCharacters(in: .whitespacesAndNewlines))
-                                let created = linkStore.createLink(
-                                    title: bundleTitle,
-                                    visibility: visibility,
-                                    e2ee: e2eeEnabled,
-                                    notebookCount: art.bundle.notebooks.count,
-                                    expiresAt: art.expiresAt,
-                                    maxReads: (maxReads ?? 0) > 0 ? maxReads : nil,
-                                    markdown: art.markdown,
-                                    bundleJSON: art.json,
-                                    ciphertext: envelope
-                                )
-                                generatedURL = "\(loopbackBaseURL)\(created.sharePath)"
-                                copiedLink = false
-                                statusMessage = "Created local 127.0.0.1 link (\(visibility.uppercased()))."
-                            } catch {
-                                statusMessage = error.localizedDescription
-                            }
-                        }
+                        Button("Create 127.0.0.1 Link") { createLink() }
                         .buttonStyle(MonochromeButtonStyle(isSelected: !generatedURL.isEmpty))
 
                         Button("Export .md File") {
-                            if let art = try? buildArtifacts() {
-                                exportFile(extension: "md", content: art.markdown, utType: UTType(filenameExtension: "md") ?? .plainText)
+                            withArtifacts { markdown, _ in
+                                exportFile(extension: "md", content: markdown, utType: UTType(filenameExtension: "md") ?? .plainText)
                             }
                         }
                         .buttonStyle(MonochromeButtonStyle(isSelected: false))
 
                         Button("Export .html File") {
-                            if let art = try? buildArtifacts() {
-                                exportFile(extension: "html", content: art.html, utType: .html)
+                            withArtifacts { _, html in
+                                exportFile(extension: "html", content: html, utType: .html)
                             }
                         }
                         .buttonStyle(MonochromeButtonStyle(isSelected: false))
 
                         Button(copiedMarkdown ? "Copied Markdown" : "Copy Markdown") {
-                            if let art = try? buildArtifacts() {
+                            withArtifacts { markdown, _ in
                                 NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(art.markdown, forType: .string)
+                                NSPasteboard.general.setString(markdown, forType: .string)
                                 copiedMarkdown = true
                                 statusMessage = "Copied Matryoshka Markdown digest to clipboard."
                             }
@@ -293,7 +317,7 @@ public struct ShareSheetView: View {
             }
             .padding(20)
         }
-        .background(palette.background)
         .frame(minWidth: 700, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
+        .background(palette.background)
     }
 }

@@ -11,7 +11,7 @@
  */
 
 import { buildMatryoshkaBundle, renderBundleMarkdown, DEFAULT_GATEWAY_ORIGIN } from '../core/matryoshka.js';
-import { scanBundleForPii, redactBundlePii } from '../core/pii-scanner.js';
+import { scanBundleForPii, redactBundlePii, redactText } from '../core/pii-scanner.js';
 import { encryptPayloadWithPassphrase, computeExpiryIso } from '../core/crypto.js';
 
 export async function openShareModal({ shadowRoot, theme = 'auto', notebooks = [] }) {
@@ -72,7 +72,7 @@ export async function openShareModal({ shadowRoot, theme = 'auto', notebooks = [
 
     <div>
       <label for="fc-bundle-title" style="display:block;font-weight:700;font-size:13px;margin-bottom:4px;">Bundle Title</label>
-      <input id="fc-bundle-title" class="fc-input" style="width:100%;box-sizing:border-box;" value="${defaultTitle.replace(/"/g, '&quot;')}" />
+      <input id="fc-bundle-title" class="fc-input" style="width:100%;box-sizing:border-box;" />
     </div>
 
     <div id="fc-pii-box" style="padding:10px;border:2px solid var(--fc-border);border-radius:8px;font-size:13px;" ${piiReport.totalFindings === 0 ? 'hidden' : ''}>
@@ -141,7 +141,7 @@ export async function openShareModal({ shadowRoot, theme = 'auto', notebooks = [
     <label id="fc-consent-wrap" style="display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.4;cursor:pointer;">
       <input id="fc-consent-cb" type="checkbox" class="fc-checkbox" ${consentAccepted ? 'checked' : ''} />
       <span>
-        <strong>Explicit Publishing Consent:</strong> I consent to uploading only the ${notebooks.length} explicitly selected notebook(s) to <code>${gatewayOrigin}</code> to create an expirable, revocable link. No account or personal data is collected, and I can delete the link anytime.
+        <strong>Explicit Publishing Consent:</strong> I consent to uploading only the ${notebooks.length} explicitly selected notebook(s) to <code id="fc-consent-origin"></code> to create an expirable, revocable link. No account or personal data is collected, and I can delete the link anytime.
       </span>
     </label>
 
@@ -174,6 +174,10 @@ export async function openShareModal({ shadowRoot, theme = 'auto', notebooks = [
   const copyMdBtn = dialog.querySelector('#fc-copy-md-btn');
   const createBtn = dialog.querySelector('#fc-create-link-btn');
   const resultBox = dialog.querySelector('#fc-result-box');
+
+  // Values from the page, storage or gateway are set as text or properties, never parsed as HTML.
+  titleInput.value = defaultTitle;
+  dialog.querySelector('#fc-consent-origin').textContent = gatewayOrigin;
 
   const close = () => backdrop.remove();
   closeBtn.addEventListener('click', close);
@@ -279,10 +283,12 @@ export async function openShareModal({ shadowRoot, theme = 'auto', notebooks = [
     createBtn.disabled = true;
     resultBox.textContent = 'Creating secure Matryoshka bundle link...';
 
+    const title = titleInput.value.trim() || defaultTitle;
     const payload = {
       visibility: modalState.visibility,
       e2ee: modalState.e2ee,
-      title: titleInput.value.trim() || defaultTitle,
+      // Prefilled from a notebook title, so it needs the same redaction as the content.
+      title: modalState.redactPii ? redactText(title) : title,
       notebookCount: prepared.bundle.notebooks.length,
       expiresAt: prepared.expiresAt,
       maxReads: modalState.visibility === 'private' && maxReadsInput.value ? Number.parseInt(maxReadsInput.value, 10) : null,
@@ -300,13 +306,16 @@ export async function openShareModal({ shadowRoot, theme = 'auto', notebooks = [
       const shareUrl = res.data.shareUrl;
       createBtn.setAttribute('aria-pressed', 'true');
       resultBox.innerHTML = `
-        <div style="font-weight:800;margin-bottom:6px;">Bundle Link Ready (${res.data.visibility.toUpperCase()})</div>
-        <input id="fc-generated-url" class="fc-input" readonly style="width:100%;box-sizing:border-box;margin-bottom:8px;" value="${shareUrl}" />
+        <div style="font-weight:800;margin-bottom:6px;">Bundle Link Ready (${modalState.visibility.toUpperCase()})</div>
+        <input id="fc-generated-url" class="fc-input" readonly aria-label="Bundle link" style="width:100%;box-sizing:border-box;margin-bottom:8px;" />
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" id="fc-copy-url-btn" class="fc-btn" aria-pressed="false">Copy Link</button>
-          <a href="${gatewayOrigin}/manage" target="_blank" rel="noopener noreferrer" class="fc-btn" style="text-decoration:none;">Manage Links</a>
+          <a id="fc-manage-link" target="_blank" rel="noopener noreferrer" class="fc-btn" style="text-decoration:none;">Manage Links</a>
         </div>
       `;
+
+      resultBox.querySelector('#fc-generated-url').value = shareUrl;
+      resultBox.querySelector('#fc-manage-link').href = `${gatewayOrigin}/manage`;
 
       const copyUrlBtn = resultBox.querySelector('#fc-copy-url-btn');
       copyUrlBtn.addEventListener('click', async () => {

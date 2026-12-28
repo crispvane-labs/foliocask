@@ -2,53 +2,6 @@ import AppKit
 import SwiftUI
 import FoliocaskCore
 
-struct MainPlaceholderView: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let onToggleSettings: () -> Void
-    let isSettingsVisible: Bool
-
-    var body: some View {
-        let palette = MonochromePalette(colorScheme: colorScheme)
-
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Foliocask for macOS")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(palette.foreground)
-                    Text("100% Offline, Private & Own-Use Matryoshka Notebook Bundler")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(palette.foreground)
-                }
-                Spacer()
-                Button(isSettingsVisible ? "Hide Settings" : "Settings") {
-                    onToggleSettings()
-                }
-                .buttonStyle(MonochromeButtonStyle(isSelected: isSettingsVisible))
-            }
-            .padding(.bottom, 8)
-            .overlay(Rectangle().frame(height: 2).foregroundStyle(palette.foreground), alignment: .bottom)
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Feature M1 Foundation Active")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(palette.foreground)
-                Text("• Pure monochrome accessible Light / Dark / Auto modes\n• Alphabetized Menu Bar (Edit, File, Help, Settings, View, Window)\n• About Foliocask under the Foliocask app menu\n• Titlebar sidebar button toggles Settings cleanly\n• Persistent multi-monitor window size & position across reboots\n\nNext: Feature M2 wires the MIT Boolean search bar, local notebook library, left-row checkboxes (Select All / uncheck), and 8-item pagination.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.foreground)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.foreground, lineWidth: 2))
-
-            Spacer()
-        }
-        .padding(20)
-        .background(palette.background)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
 struct AboutFoliocaskView: View {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -59,7 +12,7 @@ struct AboutFoliocaskView: View {
                 Text("Foliocask")
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(palette.foreground)
-                Text("Version 0.1.0 (100% Offline macOS Edition)")
+                Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development") (100% Offline macOS Edition)")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(palette.foreground)
                 Text("Private, own-use Matryoshka notebook bundler with a built-in 127.0.0.1 loopback server and offline .md / .html export. Zero cloud servers, zero user accounts, and zero telemetry.")
@@ -121,7 +74,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
                 self?.libraryVM.mergeSyncedNotebooks(synced)
             }
         }
-        try? loopbackServer.start(preferredPort: 48291)
+        do {
+            try loopbackServer.start(preferredPort: 48291)
+        } catch {
+            libraryVM.statusMessage = "The local link server could not start: \(error.localizedDescription)"
+        }
         buildAlphabetizedMenuBar()
         showMainWindow()
     }
@@ -305,7 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     }
 
     private func openShareWindow(notebooks: [NotebookItem]) {
-        let baseURL = loopbackServer.baseURL
+        let baseURL = loopbackServer.isRunning ? loopbackServer.baseURL : nil
         let view = ShareSheetView(
             notebooks: notebooks,
             linkStore: linkStore,
@@ -345,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
 
     @objc private func openLinksManagerWindow() {
         let baseURL = loopbackServer.baseURL
-        let view = LinksManagerView(linkStore: linkStore, loopbackBaseURL: baseURL)
+        let view = LinksManagerView(linkStore: linkStore, loopbackBaseURL: baseURL, isServerRunning: loopbackServer.isRunning)
 
         let defaultSize = NSSize(width: 960, height: 640)
         let minSize = NSSize(width: 880, height: 580)
@@ -416,7 +373,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             )
         )
         mainWindow = win
-        windowPersistence.restore(window: win, windowID: "main", defaultSize: defaultMainSize, minSize: NSSize(width: 920, height: 640))
+        windowPersistence.restore(window: win, windowID: "main", defaultSize: defaultMainSize, minSize: win.minSize)
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
